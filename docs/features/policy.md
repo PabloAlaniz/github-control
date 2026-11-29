@@ -1,0 +1,71 @@
+# Policy
+
+![The policy document on the left and, on the right, the preview of a change: what changes and how scores move](../images/policy.png)
+
+What you expect of every repo lives in one YAML document, on the **Policy** page:
+
+```yaml
+version: 1
+
+baseline:                 # repo settings every repo must have (drift is shown per repo and can be fixed in bulk)
+  delete_branch_on_merge: true
+  allow_merge_commit: false
+  has_wiki: false
+
+health:
+  weights:                # how much each category counts; relative to each other
+    tests: 35             # ci, tests, docs, quality, hygiene, freshness, custom
+    freshness: 10
+  checks:                 # checks of your own, counted in the health score
+    - id: codeowners
+      label: CODEOWNERS file
+      weight: 6
+      files: [CODEOWNERS, .github/CODEOWNERS]     # passes when one exists
+    - id: no-env-file
+      label: No .env file committed
+      weight: 6
+      forbidden: ['.env', '**/.env']              # passes when none exists
+      only: public                                # or: private
+
+alerts:
+  stale_days: 90
+  health_below: 40
+  rules:                    # alerts of your own: one per repo where the condition holds
+    - id: low-coverage
+      label: Coverage under 70%
+      when: { coverage_below: 70 }
+      priority: [high]      # optional: high, medium, low, none
+    - id: missing-codeowners
+      label: No CODEOWNERS
+      when: { check: codeowners }
+      only: public          # optional: public or private
+
+signals:
+  openssf_scorecard: true   # fetch the OpenSSF Scorecard of public repos
+  known_vulnerabilities: true   # look the versions pinned in lockfiles up in the OSV database
+```
+
+A rule watches exactly one condition:
+
+| Condition | Holds when |
+|---|---|
+| `check: <id>` | that custom check fails |
+| `coverage_below: N` | test coverage is under N % |
+| `ci_success_below: N` | CI passes less than N % of the time |
+| `unreleased_commits_over: N` | more than N commits are not in the latest release |
+| `settings_drift_over: N` | more than N settings differ from the baseline |
+| `scorecard_below: N` | the OpenSSF Scorecard is under N (0 to 10) |
+| `vulnerabilities_over: N` | more than N known vulnerabilities in the pinned dependencies (needs `known_vulnerabilities`) |
+| `eol_runtime: true` | the repo declares a runtime past its end of life |
+
+Rule alerts show up with the others, as the kind "Policy rule", and go to the same channels.
+
+Every section is optional; what you leave out keeps its default. A complete example is in [`docs/demo/policy.yml`](https://github.com/PabloAlaniz/github-control/blob/main/docs/demo/policy.yml).
+
+**Preview changes** is a dry run: it validates the document and shows what it changes, how the health score of each repo would move, how many settings would be out of line and how many alerts would be open, all computed from what the last sync stored. Nothing changes until you press **Apply**. New checks and newly enforced settings are read from GitHub at the next sync.
+
+To keep the policy **under version control**, put it in a file and point `POLICY_FILE` at it (for example a file from a repo, mounted into the container). The file is then the only way to change the policy: the server re-reads it within seconds of a change, ignores an edit that is not valid, and the page becomes preview-only. `POLICY` takes the document itself as an environment variable (the way to set it on Cloudflare Workers).
+
+The OpenSSF Scorecard is off unless the policy turns it on. When on, each sync asks `api.securityscorecards.dev` about your **public** repos (their names are sent to that service; private repos are never asked about) and shows the score and its weakest checks on the repo.
+
+Known vulnerabilities are off unless the policy turns them on too. When on, each sync sends the name and version of every package pinned in a repo's lockfiles to `api.osv.dev` (the OSV database; the name of the repo is never sent, and this covers private repos) and keeps what comes back: advisory, severity and the version that fixes it. The repo shows its worst findings, and the **Dependencies** page lists them across repos with the repos each one is in. It adds one request per 1000 pinned packages and one per advisory not seen before.

@@ -19,14 +19,18 @@
     "deploy": "npm run build && cd back && npx wrangler deploy",
     "build:server": "npm run build:node -w github-control-back",
     "start": "npm run build && npm run build:server && cd back && node dist/server.mjs",
-    "cli": "npm run cli -w github-control-back --"
+    "cli": "npm run cli -w github-control-back --",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs"
   },
   "devDependencies": {
     "@octokit/rest": "^22.0.1",
     "@playwright/test": "^1.65.1",
     "concurrently": "^10.0.7",
     "p-limit": "^7.3.3",
-    "pg": "^8.18.0"
+    "pg": "^8.18.0",
+    "vitepress": "^1.6.4"
   },
   "license": "MIT",
   "engines": {

@@ -1,4 +1,4 @@
-# Setting Up CI Coverage Reporting
+# Coverage from CI
 
 Report test coverage from your repos' CI pipelines to the GitHub Control dashboard.
 
