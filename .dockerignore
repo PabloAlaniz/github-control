@@ -24,3 +24,6 @@ back/.dev.vars
 coverage
 test-results
 _legacy
+
+# Docs site
+docs/.vitepress

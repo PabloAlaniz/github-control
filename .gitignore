@@ -44,3 +44,7 @@ back/.wrangler/
 
 # Legacy code (local reference only)
 _legacy/
+
+# Docs site (VitePress)
+docs/.vitepress/dist/
+docs/.vitepress/cache/

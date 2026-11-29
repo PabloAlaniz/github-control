@@ -1,7 +1,7 @@
 # OPTIONAL — reports test coverage to a running GitHub Control instance.
 #
 # Also an example of how any repo can feed coverage into the dashboard
-# (see back/docs/ci-coverage-setup.md). It does nothing unless both are set:
+# (see docs/features/coverage.md). It does nothing unless both are set:
 #   Variable: DASHBOARD_URL      — your instance's base URL
 #   Secret:   COVERAGE_API_TOKEN — same value as CI_COVERAGE_TOKEN on the server
 #
