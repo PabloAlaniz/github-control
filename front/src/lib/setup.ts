@@ -14,7 +14,7 @@ export interface SetupStatus {
 export interface SetupAnswers {
   setupCode: string;
   storage?: { driver: string };
-  github?: { token: string; orgs: string[] };
+  github?: { token: string; orgs?: string[]; excludedOwners?: string[] };
   admin?: { username: string; password: string };
 }
 
@@ -45,5 +45,23 @@ export async function submitSetup(answers: SetupAnswers): Promise<{ githubLogin:
     const fieldErrors = Object.values(body.details?.fieldErrors ?? {}).flat();
     throw new Error([body.error, ...fieldErrors].filter(Boolean).join(': ') || 'Setup failed');
   }
+  return body;
+}
+
+export interface RepoOwner {
+  login: string;
+  type: 'User' | 'Organization';
+  repos: number;
+}
+
+/** The accounts a token can see repos of, to choose which ones to sync. */
+export async function fetchSetupOwners(setupCode: string, token: string): Promise<{ login: string; owners: RepoOwner[] }> {
+  const res = await fetch(`${API_BASE}/api/setup/github/owners`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ setupCode, token }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || 'Could not list the accounts');
   return body;
 }

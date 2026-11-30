@@ -8,7 +8,7 @@ import type { AppConfig } from '../config';
 import {
   SettingsError, type SettingName, type SettingsPatch, type SettingsStore, type SettingsView,
 } from '../application/ports/settings';
-import { configuredOrgs } from '../lib/github/repos';
+import { configuredOrgs, excludedOwners } from '../lib/github/repos';
 import { BASELINE_SETTINGS, baselineValues, isBaselineKey } from '../domain/repo-baseline';
 import { parsePolicyDocument, resolvePolicy } from '../domain/policy';
 import { constantTimeEqual, hashPassword, verifyPassword } from '../lib/password';
@@ -20,6 +20,7 @@ const DEFAULT_SYNC_INTERVAL_HOURS = 24;
 const ENV_KEYS: Record<SettingName, string[]> = {
   githubToken: ['GITHUB_TOKEN'],
   githubOrgs: ['GITHUB_ORGS'],
+  githubExcludedOwners: ['GITHUB_EXCLUDED_OWNERS'],
   syncIntervalHours: ['SYNC_INTERVAL_HOURS'],
   publicBadges: ['PUBLIC_BADGES'],
   publicStatus: ['PUBLIC_STATUS'],
@@ -57,6 +58,7 @@ export function createSettingsStore({ env, dataDir, config, verifyGithubToken }:
     username: config.AUTH_USERNAME ?? null,
     githubTokenSet: !!config.GITHUB_TOKEN,
     githubOrgs: configuredOrgs(config),
+    githubExcludedOwners: excludedOwners(config),
     syncIntervalHours: Number(config.SYNC_INTERVAL_HOURS ?? DEFAULT_SYNC_INTERVAL_HOURS),
     publicBadges: config.PUBLIC_BADGES === 'true',
     publicStatus: config.PUBLIC_STATUS === 'true',
@@ -87,6 +89,7 @@ export function createSettingsStore({ env, dataDir, config, verifyGithubToken }:
         values.GITHUB_TOKEN = patch.githubToken;
       }
       if (patch.githubOrgs !== undefined) values.GITHUB_ORGS = patch.githubOrgs.join(',');
+      if (patch.githubExcludedOwners !== undefined) values.GITHUB_EXCLUDED_OWNERS = patch.githubExcludedOwners.join(',');
       if (patch.syncIntervalHours !== undefined) values.SYNC_INTERVAL_HOURS = String(patch.syncIntervalHours);
       if (patch.publicBadges !== undefined) values.PUBLIC_BADGES = String(patch.publicBadges);
       if (patch.publicStatus !== undefined) values.PUBLIC_STATUS = String(patch.publicStatus);

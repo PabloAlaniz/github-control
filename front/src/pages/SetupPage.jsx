@@ -4,7 +4,8 @@ import { Card, CardHeader, CardTitle, CardContent } from '../components/atoms/Ca
 import { Input } from '../components/atoms/Input';
 import { Button } from '../components/atoms/Button';
 import { Text } from '../components/atoms/Text';
-import { fetchSetupStatus, submitSetup } from '../lib/setup';
+import { OwnerPicker } from '../components/molecules/OwnerPicker';
+import { fetchSetupOwners, fetchSetupStatus, submitSetup } from '../lib/setup';
 import { login } from '../lib/auth';
 
 function Field({ id, label, hint, children }) {
@@ -33,7 +34,11 @@ export function SetupPage() {
     const [setupCode, setSetupCode] = useState('');
     const [driver, setDriver] = useState('json');
     const [token, setToken] = useState('');
-    const [orgs, setOrgs] = useState('');
+    /** The accounts of the token last checked: `{ token, login, owners }`. */
+    const [accounts, setAccounts] = useState(null);
+    const [excluded, setExcluded] = useState([]);
+    const [checking, setChecking] = useState(false);
+    const [accountsError, setAccountsError] = useState('');
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [confirm, setConfirm] = useState('');
@@ -59,6 +64,26 @@ export function SetupPage() {
 
     const needs = status.needs ?? { storage: true, github: true, admin: true };
 
+    // The list belongs to one token: a different token starts over.
+    const accountsShown = accounts?.token === token.trim() ? accounts : null;
+
+    async function loadAccounts() {
+        const checked = token.trim();
+        if (!checked || !setupCode.trim() || checking || accounts?.token === checked) return;
+        setChecking(true);
+        setAccountsError('');
+        try {
+            const { login, owners } = await fetchSetupOwners(setupCode.trim(), checked);
+            setAccounts({ token: checked, login, owners });
+            setExcluded([]);
+        } catch (err) {
+            setAccounts(null);
+            setAccountsError(err.message);
+        } finally {
+            setChecking(false);
+        }
+    }
+
     async function handleSubmit(e) {
         e.preventDefault();
         setError('');
@@ -73,7 +98,7 @@ export function SetupPage() {
                 setupCode: setupCode.trim(),
                 ...(needs.storage && { storage: { driver } }),
                 ...(needs.github && {
-                    github: { token: token.trim(), orgs: orgs.split(',').map((o) => o.trim()).filter(Boolean) },
+                    github: { token: token.trim(), excludedOwners: accountsShown ? excluded : [] },
                 }),
                 ...(needs.admin && { admin: { username: username.trim(), password } }),
             });
@@ -162,23 +187,36 @@ export function SetupPage() {
                                         type="password"
                                         value={token}
                                         onChange={(e) => setToken(e.target.value)}
+                                        onBlur={loadAccounts}
                                         placeholder="ghp_…"
                                         autoComplete="off"
                                         required
                                     />
                                 </Field>
-                                <Field
-                                    id="github-orgs"
-                                    label="Organizations (optional)"
-                                    hint="Comma-separated. Their repositories are added to your own."
-                                >
-                                    <Input
-                                        id="github-orgs"
-                                        value={orgs}
-                                        onChange={(e) => setOrgs(e.target.value)}
-                                        placeholder="my-org, another-org"
-                                    />
-                                </Field>
+                                <div className="space-y-2">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <p className="text-sm font-medium text-gray-700">Accounts to sync</p>
+                                        <Button
+                                            type="button" variant="secondary" size="sm"
+                                            disabled={checking || !token.trim() || !setupCode.trim()}
+                                            onClick={loadAccounts}
+                                        >
+                                            {checking ? 'Checking…' : 'Check token'}
+                                        </Button>
+                                    </div>
+                                    {accountsError && <p role="alert" className="text-xs text-red-600">{accountsError}</p>}
+                                    {accountsShown && (
+                                        <OwnerPicker
+                                            owners={accountsShown.owners} viewer={accountsShown.login}
+                                            excluded={excluded} onChange={setExcluded}
+                                        />
+                                    )}
+                                    <p className="text-xs text-gray-500">
+                                        {accountsShown
+                                            ? 'Untick the accounts to leave out. New ones are synced on their own.'
+                                            : 'Every account your token can see is synced: yours and your organizations\'. Check the token to leave some out.'}
+                                    </p>
+                                </div>
                             </Section>
                         )}
 

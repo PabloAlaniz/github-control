@@ -5,24 +5,43 @@ import { MemoryRouter } from 'react-router-dom';
 import { SettingsPage } from '@/pages/SettingsPage';
 
 const mockApiFetch = vi.fn();
-vi.mock('@/lib/api', () => ({ apiFetch: (...args) => mockApiFetch(...args) }));
+const mockOwnersFetch = vi.fn();
+// The account list is asked for on its own; kept apart so the settings calls stay in order.
+vi.mock('@/lib/api', () => ({
+    apiFetch: (url, ...rest) => (url === '/api/settings/github/owners' ? mockOwnersFetch(url) : mockApiFetch(url, ...rest)),
+}));
 
 const ok = (body) => ({ ok: true, json: async () => body });
 const current = (extra = {}) => ({
     editable: true, storageDriver: 'sqlite', username: 'admin', githubTokenSet: true,
-    githubOrgs: ['acme-org'], syncIntervalHours: 24, publicBadges: false, locked: [], ...extra,
+    githubOrgs: [], githubExcludedOwners: ['old-org'], syncIntervalHours: 24, publicBadges: false, locked: [], ...extra,
 });
+const OWNERS = {
+    viewer: 'octocat',
+    owners: [
+        { login: 'octocat', type: 'User', repos: 12, excluded: false },
+        { login: 'acme-org', type: 'Organization', repos: 1, excluded: false },
+        { login: 'old-org', type: 'Organization', repos: 3, excluded: true },
+    ],
+};
 const renderPage = () => render(<MemoryRouter><SettingsPage /></MemoryRouter>);
 const lastPatch = () => JSON.parse(mockApiFetch.mock.calls.at(-1)[1].body);
 
 describe('SettingsPage', () => {
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockOwnersFetch.mockResolvedValue(ok(OWNERS));
+    });
 
     it('shows the current settings', async () => {
         mockApiFetch.mockResolvedValue(ok(current()));
         renderPage();
 
-        expect(await screen.findByLabelText('Organizations')).toHaveValue('acme-org');
+        expect(await screen.findByLabelText('octocat')).toBeChecked();
+        expect(screen.getByLabelText('acme-org')).toBeChecked();
+        expect(screen.getByLabelText('old-org')).not.toBeChecked();
+        expect(screen.getByText('Your account · 12 repos')).toBeInTheDocument();
+        expect(screen.getByText('Organization · 1 repo')).toBeInTheDocument();
         expect(screen.getByLabelText('Hours between automatic syncs')).toHaveValue(24);
         expect(screen.getByLabelText(/Serve public SVG badges/)).not.toBeChecked();
         expect(screen.getByText('A token is set. Leave blank to keep it.')).toBeInTheDocument();
@@ -47,15 +66,14 @@ describe('SettingsPage', () => {
         expect(lastPatch()).toEqual({ syncIntervalHours: 6, publicBadges: true });
     });
 
-    it('sends a new token, organizations and password when filled in', async () => {
-        mockApiFetch.mockResolvedValueOnce(ok(current())).mockResolvedValueOnce(ok(current({ githubOrgs: ['a', 'b'] })));
+    it('sends a new token, the accounts left out and a password when filled in', async () => {
+        mockApiFetch.mockResolvedValueOnce(ok(current())).mockResolvedValueOnce(ok(current({ githubExcludedOwners: ['acme-org'] })));
         const user = userEvent.setup();
         renderPage();
 
         await user.type(await screen.findByLabelText('Personal access token'), ' ghp_new ');
-        const orgs = screen.getByLabelText('Organizations');
-        await user.clear(orgs);
-        await user.type(orgs, 'a, b');
+        await user.click(await screen.findByLabelText('acme-org'));
+        await user.click(screen.getByLabelText('old-org'));
         await user.type(screen.getByLabelText('Current password'), 'old password');
         await user.type(screen.getByLabelText('New password'), 'new password');
         await user.type(screen.getByLabelText('Confirm new password'), 'new password');
@@ -63,7 +81,7 @@ describe('SettingsPage', () => {
 
         await screen.findByRole('status');
         expect(lastPatch()).toEqual({
-            githubToken: 'ghp_new', githubOrgs: ['a', 'b'],
+            githubToken: 'ghp_new', githubExcludedOwners: ['acme-org'],
             password: { current: 'old password', next: 'new password' },
         });
         expect(screen.getByLabelText('Personal access token')).toHaveValue('');
@@ -141,9 +159,23 @@ describe('SettingsPage', () => {
 
         expect(await screen.findByLabelText('Personal access token')).toBeDisabled();
         expect(screen.getByLabelText('Hours between automatic syncs')).toBeDisabled();
-        expect(screen.getByLabelText('Organizations')).toBeEnabled();
+        expect(await screen.findByLabelText('acme-org')).toBeEnabled();
         expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
         expect(screen.getAllByText('Set by an environment variable on the server.')).toHaveLength(3);
+    });
+
+    it('locks the accounts when the environment sets them, and says when GitHub cannot list them', async () => {
+        mockApiFetch.mockResolvedValueOnce(ok(current({ locked: ['githubExcludedOwners'], githubOrgs: ['extra-org'] })));
+        const first = renderPage();
+        expect(await screen.findByLabelText('acme-org')).toBeDisabled();
+        expect(screen.getByText('Added by GITHUB_ORGS: extra-org.')).toBeInTheDocument();
+        first.unmount();
+
+        mockApiFetch.mockResolvedValueOnce(ok(current()));
+        mockOwnersFetch.mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Could not list the accounts: Bad credentials' }) });
+        renderPage();
+        expect(await screen.findByText('Could not list the accounts: Bad credentials')).toBeInTheDocument();
+        expect(screen.queryByRole('group', { name: 'Accounts to sync' })).not.toBeInTheDocument();
     });
 
     it('explains when the server does not allow changes, or cannot be reached', async () => {
@@ -208,7 +240,7 @@ describe('SettingsPage', () => {
 
             mockApiFetch.mockResolvedValueOnce(ok(current()));
             renderPage();
-            await screen.findByLabelText('Organizations');
+            await screen.findByLabelText('Personal access token');
             expect(screen.queryByText('Repo settings baseline')).not.toBeInTheDocument();
         });
     });

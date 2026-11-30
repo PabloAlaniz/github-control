@@ -47,7 +47,7 @@ Open http://localhost:13337, enter the setup code and follow the wizard:
 ![Setup wizard](../images/setup-wizard.png)
 
 1. **Where to keep your data**: a SQLite database (recommended), JSON files or CSV files.
-2. **GitHub access**: a personal access token with the `repo` scope and, optionally, organizations to include.
+2. **GitHub access**: a personal access token with the `repo` scope. Every account the token can see is synced: yours, the repos you collaborate on and your organizations'. *Check token* lists those accounts, so you can untick the ones to leave out.
 3. **Your account**: the username and password you will sign in with.
 
 When the wizard finishes, the first sync starts on its own. Configuration and data live in the `/data` volume.

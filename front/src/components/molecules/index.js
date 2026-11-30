@@ -12,3 +12,4 @@ export * from './HomeHeader';
 export * from './HealthScoreBadge';
 export * from './BackupMenu';
 export * from './RepoNotes';
+export * from './OwnerPicker';
