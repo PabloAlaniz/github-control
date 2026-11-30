@@ -2,12 +2,15 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { HttpEnv } from '../http/context';
 import { SettingsError } from '../application/ports/settings';
+import { getViewerLogin, listOwners } from '../lib/github';
+import { excludedOwners } from '../lib/github/repos';
 
 export const settingsRoutes = new Hono<HttpEnv>();
 
 const PatchSchema = z.object({
   githubToken: z.string().min(1).max(500),
   githubOrgs: z.array(z.string().regex(/^[A-Za-z0-9-]+$/, 'Invalid organization name')).max(50),
+  githubExcludedOwners: z.array(z.string().regex(/^[A-Za-z0-9-]+$/, 'Invalid account name')).max(200),
   syncIntervalHours: z.number().int().min(0).max(24 * 30),
   publicBadges: z.boolean(),
   publicStatus: z.boolean(),
@@ -42,5 +45,25 @@ settingsRoutes.patch('/', async (c) => {
   } catch (error) {
     if (error instanceof SettingsError) return c.json({ error: error.message }, 400);
     throw error;
+  }
+});
+
+/**
+ * The accounts the token can see repos of, and which of them are left out of
+ * the sync. Asks GitHub, so the settings page loads it on its own.
+ */
+settingsRoutes.get('/github/owners', async (c) => {
+  try {
+    const viewer = await getViewerLogin(c.env);
+    const excluded = excludedOwners(c.env);
+    const isExcluded = (login: string) => excluded.some((owner) => owner.toLowerCase() === login.toLowerCase());
+    const owners = (await listOwners(c.env, viewer)).map((owner) => ({ ...owner, excluded: isExcluded(owner.login) }));
+    // An excluded account GitHub no longer lists stays visible, so it can be ticked again.
+    const gone = excluded
+      .filter((login) => !owners.some((owner) => owner.login.toLowerCase() === login.toLowerCase()))
+      .map((login) => ({ login, type: 'Organization' as const, repos: 0, excluded: true }));
+    return c.json({ viewer, owners: [...owners, ...gone] });
+  } catch (error: any) {
+    return c.json({ error: `Could not list the accounts: ${error.message}` }, 502);
   }
 });

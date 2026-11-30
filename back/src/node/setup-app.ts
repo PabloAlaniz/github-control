@@ -9,6 +9,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { constantTimeEqual, hashPassword, randomSecret } from '../lib/password';
 import type { ConfigValues } from './config-store';
+import type { RepoOwner } from '../lib/github/repos';
 
 export interface SetupDeps {
   /** One-time code the operator reads from the server log. */
@@ -17,6 +18,8 @@ export interface SetupDeps {
   provided: ConfigValues;
   /** Returns the GitHub login for a token, or throws when it is not usable. */
   verifyGithubToken: (token: string) => Promise<string>;
+  /** The accounts a token can see repos of. `viewer` is the token's own login. */
+  listGithubOwners: (token: string, viewer: string) => Promise<RepoOwner[]>;
   /** Whether this Node version can open SQLite databases. */
   sqliteAvailable: boolean;
   /** Persists the new settings and switches the server out of setup mode. */
@@ -33,12 +36,15 @@ const FILE_OPTIONS = [
   { id: 'csv', label: 'CSV files', description: 'One .csv file per collection, easy to open in a spreadsheet.' },
 ] as const;
 
+const OwnersSchema = z.object({ setupCode: z.string().min(1), token: z.string().min(1).max(500) });
+
 const SetupSchema = z.object({
   setupCode: z.string().min(1),
   storage: z.object({ driver: z.enum(['sqlite', 'json', 'csv']) }).optional(),
   github: z.object({
     token: z.string().min(1),
     orgs: z.array(z.string().regex(/^[A-Za-z0-9-]+$/, 'Invalid organization name')).max(50).default([]),
+    excludedOwners: z.array(z.string().regex(/^[A-Za-z0-9-]+$/, 'Invalid account name')).max(200).default([]),
   }).optional(),
   admin: z.object({
     username: z.string().min(1).max(100),
@@ -63,6 +69,25 @@ export function createSetupApp(deps: SetupDeps) {
   app.get('/api/health', (c) => c.json({ status: 'ok', setupRequired: true, timestamp: new Date().toISOString() }));
 
   app.get('/api/setup/status', (c) => c.json({ configured: false, needs, storageOptions }));
+
+  /**
+   * The accounts a token can see repos of, so the wizard can offer which ones
+   * to sync. Needs the setup code like every other write: it makes this server
+   * call GitHub on the caller's behalf.
+   */
+  app.post('/api/setup/github/owners', async (c) => {
+    const parsed = OwnersSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Enter the setup code and the token first' }, 400);
+    if (!constantTimeEqual(parsed.data.setupCode, deps.setupCode)) {
+      return c.json({ error: 'Invalid setup code. Check the server log for the current code.' }, 403);
+    }
+    try {
+      const login = await deps.verifyGithubToken(parsed.data.token);
+      return c.json({ login, owners: await deps.listGithubOwners(parsed.data.token, login) });
+    } catch (error: any) {
+      return c.json({ error: `GitHub rejected the token: ${error.message}` }, 400);
+    }
+  });
 
   app.post('/api/setup', async (c) => {
     const parsed = SetupSchema.safeParse(await c.req.json().catch(() => null));
@@ -92,6 +117,7 @@ export function createSetupApp(deps: SetupDeps) {
       }
       values.GITHUB_TOKEN = github.token;
       if (github.orgs.length > 0) values.GITHUB_ORGS = github.orgs.join(',');
+      if (github.excludedOwners.length > 0) values.GITHUB_EXCLUDED_OWNERS = github.excludedOwners.join(',');
     }
     if (needs.storage && storage) {
       if (!storageOptions.some((option) => option.id === storage.driver)) {

@@ -26,6 +26,7 @@ vi.mock('@octokit/rest', () => ({
 import {
   getAuthenticatedUser,
   getReposWithMetrics,
+  listOwners,
   getRepoDetails,
   getRepoReadme,
   archiveRepo,
@@ -100,6 +101,21 @@ describe('github/repos', () => {
       expect(result[0].full_name).toBe('owner/repo-a');
       expect(result[0].stars).toBe(10);
       expect(result[0].license_key).toBe('mit');
+    });
+
+    it('leaves out the accounts in GITHUB_EXCLUDED_OWNERS, whatever their case', async () => {
+      mockPaginateIterator.mockReturnValueOnce((async function* () {
+        yield {
+          data: [
+            makeRepo('mine'),
+            makeRepo('theirs', { full_name: 'Acme-Org/theirs', owner: { login: 'Acme-Org', type: 'Organization' } }),
+          ],
+        };
+      })());
+
+      const result = await getReposWithMetrics({ ...mockEnv, GITHUB_EXCLUDED_OWNERS: 'acme-org, gone' } as any);
+
+      expect(result.map((repo) => repo.full_name)).toEqual(['owner/mine']);
     });
 
     it('deduplicates repos between user and org', async () => {
@@ -179,6 +195,30 @@ describe('github/repos', () => {
 
       expect(result[0].license_key).toBeNull();
       expect(result[0].topics).toEqual([]);
+    });
+  });
+
+  describe('listOwners', () => {
+    it('counts the repos of every account, excluded or not, with the viewer first', async () => {
+      const org = (login: string) => ({ login, type: 'Organization' });
+      mockPaginateIterator.mockReturnValueOnce((async function* () {
+        yield {
+          data: [
+            makeRepo('a', { full_name: 'zeta/a', owner: org('zeta') }),
+            makeRepo('b', { full_name: 'acme/b', owner: org('acme') }),
+            makeRepo('c', { full_name: 'acme/c', owner: org('acme') }),
+            makeRepo('d', { full_name: 'octocat/d', owner: { login: 'octocat', type: 'User' } }),
+          ],
+        };
+      })());
+
+      const owners = await listOwners({ ...mockEnv, GITHUB_EXCLUDED_OWNERS: 'acme' } as any, 'Octocat');
+
+      expect(owners).toEqual([
+        { login: 'octocat', type: 'User', repos: 1 },
+        { login: 'acme', type: 'Organization', repos: 2 },
+        { login: 'zeta', type: 'Organization', repos: 1 },
+      ]);
     });
   });
 

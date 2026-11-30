@@ -10,7 +10,8 @@ Settings that describe what you expect of your repos (the baseline, health weigh
 | `STORAGE_PATH` | SQLite file, or directory for JSON/CSV | inside `DATA_DIR` |
 | `DATABASE_URL` | PostgreSQL connection string | |
 | `GITHUB_TOKEN` | Personal access token (`repo` scope) | asked by the wizard |
-| `GITHUB_ORGS` | Comma-separated organizations to include | none |
+| `GITHUB_ORGS` | Comma-separated organizations to add to the sync. Only needed for organizations you are not a member of: yours are synced already | none |
+| `GITHUB_EXCLUDED_OWNERS` | Comma-separated accounts (users or organizations) whose repos are left out of the sync | none |
 | `AUTH_USERNAME`, `AUTH_PASSWORD` | Sign-in credentials | asked by the wizard (stored hashed) |
 | `JWT_SECRET`, `API_KEY` | Session signing secret and API key | generated and saved |
 | `SYNC_INTERVAL_HOURS` | Hours between automatic full syncs; `0` disables | `24` |
@@ -29,6 +30,6 @@ Settings that describe what you expect of your repos (the baseline, health weigh
 | `TRUST_PROXY` | `true` to take the client address from `X-Forwarded-For` | off |
 | `DISABLE_AUTH` | `true` turns sign-in off. Local use only. | off |
 
-The GitHub token, organizations, sync interval, the webhook secret, badges, the status page, the repo settings baseline and your password can also be changed later from the **Settings** page (settings given as environment variables appear there as locked).
+The GitHub token, the accounts to sync, the sync interval, the webhook secret, badges, the status page, the repo settings baseline and your password can also be changed later from the **Settings** page (settings given as environment variables appear there as locked).
 
 See [`.env.example`](https://github.com/PabloAlaniz/github-control/blob/main/.env.example).

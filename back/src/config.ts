@@ -20,6 +20,8 @@ export type AppConfig = {
   GITHUB_TOKEN: string;
   /** Comma-separated organizations to sync in addition to the user's own repos. */
   GITHUB_ORGS?: string;
+  /** Comma-separated accounts (users or organizations) whose repos are left out of the sync. */
+  GITHUB_EXCLUDED_OWNERS?: string;
   CI_COVERAGE_TOKEN?: string;
   API_KEY: string;
   ENVIRONMENT: string;

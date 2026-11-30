@@ -16,6 +16,7 @@ import {
   ensureSecrets, loadConfigFile, mergeValues, resolveConfig, saveConfigFile,
 } from './config-store';
 import { createSetupApp, verifyGithubToken } from './setup-app';
+import { listOwners, type RepoOwner } from '../lib/github/repos';
 import { createSettingsStore } from './settings';
 import { followPolicyFile } from './policy-file';
 import { demoConfig, demoMode, demoResetMinutes, loadDemoData, readDemoData, readDemoPolicy } from './demo';
@@ -45,6 +46,7 @@ export interface ServerOptions {
   /** Built frontend (front/dist). Optional: the API works without it. */
   staticDir?: string;
   verifyGithubToken?: (token: string) => Promise<string>;
+  listGithubOwners?: (token: string, viewer: string) => Promise<RepoOwner[]>;
   /** Run full syncs on a schedule (and right after setup). Off unless asked for. */
   autoSync?: boolean;
   /** The dataset served when `DEMO` is set (docs/demo/demo-data.json). */
@@ -147,6 +149,8 @@ function createConfiguredApp(options: ServerOptions, log: (message: string) => v
       setupCode,
       provided,
       verifyGithubToken: options.verifyGithubToken ?? verifyGithubToken,
+      listGithubOwners: options.listGithubOwners
+        ?? ((token, viewer) => listOwners({ GITHUB_TOKEN: token } as AppConfig, viewer)),
       sqliteAvailable: sqliteAvailable(),
       complete(values) {
         saveConfigFile(dataDir, values);

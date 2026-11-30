@@ -7,6 +7,11 @@ vi.mock('@back/lib/github', () => ({
   getReposWithMetrics: vi.fn().mockResolvedValue([
     { full_name: 'acme/api', owner: 'acme', name: 'api', is_private: false, is_archived: false },
   ]),
+  getViewerLogin: vi.fn().mockResolvedValue('octocat'),
+  listOwners: vi.fn().mockResolvedValue([
+    { login: 'octocat', type: 'User', repos: 3 },
+    { login: 'acme', type: 'Organization', repos: 1 },
+  ]),
   getRepoDetails: vi.fn(),
   getRepoReadme: vi.fn().mockResolvedValue(null),
   archiveRepo: vi.fn(),
@@ -32,11 +37,15 @@ function start(dataDir: string, env: Record<string, string> = {}, staticDir?: st
     if (token === 'bad') throw new Error('invalid or expired token');
     return 'octocat';
   });
-  const app = createServerApp({ env, dataDir, staticDir, verifyGithubToken, log: (m) => logs.push(m) });
+  const listGithubOwners = vi.fn(async () => [
+    { login: 'octocat', type: 'User' as const, repos: 3 },
+    { login: 'acme', type: 'Organization' as const, repos: 1 },
+  ]);
+  const app = createServerApp({ env, dataDir, staticDir, verifyGithubToken, listGithubOwners, log: (m) => logs.push(m) });
   const setupCode = logs.join('\n').match(/setup code: (\S+)/)?.[1];
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     app.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
-  return { app, logs, setupCode, verifyGithubToken, post };
+  return { app, logs, setupCode, verifyGithubToken, listGithubOwners, post };
 }
 
 const answers = (setupCode: string | undefined, extra: Record<string, unknown> = {}) => ({
@@ -81,6 +90,34 @@ describe('node server: first-run setup', () => {
     expect((await rejected.json()).error).toMatch(/GitHub rejected the token/);
 
     expect(loadConfigFile(dataDir)).toEqual({});
+  });
+
+  it('lists the accounts of a token to whoever has the setup code', async () => {
+    const { post, setupCode, listGithubOwners } = start(tempDir());
+
+    expect((await post('/api/setup/github/owners', { setupCode: 'wrong', token: 'ghp_good' })).status).toBe(403);
+    expect((await post('/api/setup/github/owners', { setupCode })).status).toBe(400);
+    const rejected = await post('/api/setup/github/owners', { setupCode, token: 'bad' });
+    expect(rejected.status).toBe(400);
+    expect((await rejected.json()).error).toContain('GitHub rejected the token');
+    expect(listGithubOwners).not.toHaveBeenCalled();
+
+    const res = await post('/api/setup/github/owners', { setupCode, token: 'ghp_good' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      login: 'octocat',
+      owners: [{ login: 'octocat', type: 'User', repos: 3 }, { login: 'acme', type: 'Organization', repos: 1 }],
+    });
+    expect(listGithubOwners).toHaveBeenCalledWith('ghp_good', 'octocat');
+  });
+
+  it('stores the accounts left out during setup', async () => {
+    const dataDir = tempDir();
+    const { post, setupCode } = start(dataDir);
+    const res = await post('/api/setup', answers(setupCode, { github: { token: 'ghp_good', excludedOwners: ['acme'] } }));
+    expect(res.status).toBe(200);
+    expect(loadConfigFile(dataDir)).toMatchObject({ GITHUB_EXCLUDED_OWNERS: 'acme' });
+    expect(loadConfigFile(dataDir).GITHUB_ORGS).toBeUndefined();
   });
 
   it('completes setup, stores a hashed password and serves the app without a restart', async () => {
@@ -172,7 +209,7 @@ describe('node server: settings', () => {
     const settings = await read();
     expect(settings).toEqual({
       editable: true, storageDriver: 'json', username: 'admin', githubTokenSet: true,
-      githubOrgs: ['acme-org'], syncIntervalHours: 24, publicBadges: false, publicStatus: false, webhookSecretSet: false, locked: [],
+      githubOrgs: ['acme-org'], githubExcludedOwners: [], syncIntervalHours: 24, publicBadges: false, publicStatus: false, webhookSecretSet: false, locked: [],
       repoBaseline: expect.any(Array),
     });
     // Unset baseline: the defaults are enforced, the rest of the catalog is not.
@@ -204,6 +241,33 @@ describe('node server: settings', () => {
       headers: { Authorization: `Bearer ${(await login.json()).token}` },
     })).json();
     expect(again).toMatchObject({ githubOrgs: [], syncIntervalHours: 6, publicBadges: true });
+  });
+
+  it('lists the accounts and applies the ones left out', async () => {
+    const { patch, read, app, auth, dataDir } = await configured();
+    const owners = async () => (await app.request('/api/settings/github/owners', { headers: auth })).json();
+    expect((await app.request('/api/settings/github/owners')).status).toBe(401);
+    expect(await owners()).toEqual({
+      viewer: 'octocat',
+      owners: [
+        { login: 'octocat', type: 'User', repos: 3, excluded: false },
+        { login: 'acme', type: 'Organization', repos: 1, excluded: false },
+      ],
+    });
+
+    expect((await patch({ githubExcludedOwners: ['ACME', 'gone-org'] })).status).toBe(200);
+    expect((await read()).githubExcludedOwners).toEqual(['ACME', 'gone-org']);
+    expect(loadConfigFile(dataDir)).toMatchObject({ GITHUB_EXCLUDED_OWNERS: 'ACME,gone-org' });
+    // An account GitHub no longer lists stays in the list, so it can be ticked again.
+    expect((await owners()).owners).toEqual([
+      { login: 'octocat', type: 'User', repos: 3, excluded: false },
+      { login: 'acme', type: 'Organization', repos: 1, excluded: true },
+      { login: 'gone-org', type: 'Organization', repos: 0, excluded: true },
+    ]);
+
+    expect((await patch({ githubExcludedOwners: ['bad org!'] })).status).toBe(400);
+    expect((await patch({ githubExcludedOwners: [] })).status).toBe(200);
+    expect((await read()).githubExcludedOwners).toEqual([]);
   });
 
   it('stores the repo settings baseline, including an empty one', async () => {

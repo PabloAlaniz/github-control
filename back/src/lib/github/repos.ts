@@ -36,20 +36,25 @@ export function configuredOrgs(env: AppConfig): string[] {
   return (env.GITHUB_ORGS ?? '').split(',').map((org) => org.trim()).filter(Boolean);
 }
 
+/** Accounts whose repos are left out of the sync (GITHUB_EXCLUDED_OWNERS). */
+export function excludedOwners(env: AppConfig): string[] {
+  return (env.GITHUB_EXCLUDED_OWNERS ?? '').split(',').map((owner) => owner.trim()).filter(Boolean);
+}
+
+/** An account the token can see repos of. */
+export interface RepoOwner {
+  login: string;
+  type: 'User' | 'Organization';
+  /** How many repos of this account the token can see. */
+  repos: number;
+}
+
 /**
- * Fetch all repositories for the authenticated user and configured organizations
- * 
- * This function combines repos from:
- * - User's own repositories
- * - Repos where user is a collaborator
- * - Repos from the organizations listed in GITHUB_ORGS
- * 
- * Deduplicates repos by full_name to avoid duplicates when user has access through multiple paths.
- * 
- * @param env - Cloudflare Worker environment with GitHub token
- * @returns Array of repository objects with metrics (stars, forks, issues, etc.)
+ * Every repo the token can see, before any exclusion: the user's own, the ones
+ * they collaborate on, their organizations', and the organizations listed in
+ * GITHUB_ORGS. Deduplicated by full_name, since a repo can come by two paths.
  */
-export async function getReposWithMetrics(env: AppConfig) {
+async function listVisibleRepos(env: AppConfig): Promise<any[]> {
   const octokit = getOctokit(env);
   const repos: any[] = [];
   const seenRepos = new Set<string>();
@@ -83,6 +88,46 @@ export async function getReposWithMetrics(env: AppConfig) {
       console.warn(`Failed to fetch repos for org ${org}: ${error.message}`);
     }
   }
+
+  return repos;
+}
+
+/**
+ * The accounts the token can see repos of, with how many each has. Ignores
+ * GITHUB_EXCLUDED_OWNERS: this is the list the exclusion is chosen from.
+ * The token's own account comes first when `viewer` is given, then by name.
+ */
+export async function listOwners(env: AppConfig, viewer?: string | null): Promise<RepoOwner[]> {
+  const owners = new Map<string, RepoOwner>();
+  for (const repo of await listVisibleRepos(env)) {
+    const login: string = repo.owner.login;
+    const owner = owners.get(login.toLowerCase());
+    if (owner) owner.repos += 1;
+    else owners.set(login.toLowerCase(), { login, type: repo.owner.type === 'Organization' ? 'Organization' : 'User', repos: 1 });
+  }
+  const isViewer = (owner: RepoOwner) => !!viewer && owner.login.toLowerCase() === viewer.toLowerCase();
+  return [...owners.values()].sort((a, b) => (
+    Number(isViewer(b)) - Number(isViewer(a)) || a.login.localeCompare(b.login, 'en', { sensitivity: 'base' })
+  ));
+}
+
+/**
+ * Fetch all repositories for the authenticated user and configured organizations
+ *
+ * This function combines repos from:
+ * - User's own repositories
+ * - Repos where user is a collaborator
+ * - Repos from the organizations the user belongs to
+ * - Repos from the organizations listed in GITHUB_ORGS
+ *
+ * and leaves out the accounts listed in GITHUB_EXCLUDED_OWNERS.
+ *
+ * @param env - Cloudflare Worker environment with GitHub token
+ * @returns Array of repository objects with metrics (stars, forks, issues, etc.)
+ */
+export async function getReposWithMetrics(env: AppConfig) {
+  const excluded = new Set(excludedOwners(env).map((owner) => owner.toLowerCase()));
+  const repos = (await listVisibleRepos(env)).filter((repo) => !excluded.has(repo.owner.login.toLowerCase()));
 
   return repos.map(repo => ({
     full_name: repo.full_name,

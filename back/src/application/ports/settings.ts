@@ -3,7 +3,7 @@
  * that own their configuration (the Node server); absent where configuration
  * is fixed at deploy time (Cloudflare Workers).
  */
-export type SettingName = 'githubToken' | 'githubOrgs' | 'syncIntervalHours' | 'publicBadges' | 'publicStatus' | 'repoBaseline' | 'policy' | 'webhookSecret' | 'password';
+export type SettingName = 'githubToken' | 'githubOrgs' | 'githubExcludedOwners' | 'syncIntervalHours' | 'publicBadges' | 'publicStatus' | 'repoBaseline' | 'policy' | 'webhookSecret' | 'password';
 
 /** One repo setting the baseline can enforce. `expected` is null when it is not enforced. */
 export interface BaselineOption {
@@ -17,6 +17,8 @@ export interface SettingsView {
   username: string | null;
   githubTokenSet: boolean;
   githubOrgs: string[];
+  /** Accounts whose repos are left out of the sync. */
+  githubExcludedOwners: string[];
   syncIntervalHours: number;
   publicBadges: boolean;
   publicStatus: boolean;
@@ -31,6 +33,7 @@ export interface SettingsView {
 export interface SettingsPatch {
   githubToken?: string;
   githubOrgs?: string[];
+  githubExcludedOwners?: string[];
   syncIntervalHours?: number;
   publicBadges?: boolean;
   publicStatus?: boolean;

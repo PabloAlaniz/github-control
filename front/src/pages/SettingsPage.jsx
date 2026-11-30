@@ -5,6 +5,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '../components/atoms/Ca
 import { Input } from '../components/atoms/Input';
 import { Button } from '../components/atoms/Button';
 import { Text } from '../components/atoms/Text';
+import { OwnerPicker } from '../components/molecules/OwnerPicker';
 import { apiFetch } from '../lib/api';
 
 const LOCKED_NOTE = 'Set by an environment variable on the server.';
@@ -36,7 +37,8 @@ const toBaseline = (choices) => Object.fromEntries(
 );
 const choicesOf = (options = []) => Object.fromEntries(options.map((option) => [option.key, toChoice(option.expected)]));
 
-const parseOrgs = (text) => text.split(',').map((o) => o.trim()).filter(Boolean);
+/** The same accounts, whatever their order or letter case. */
+const sameAccounts = (a, b) => [...a].map((x) => x.toLowerCase()).sort().join(',') === [...b].map((x) => x.toLowerCase()).sort().join(',');
 
 /** A secret GitHub can sign with: 40 hex characters from the browser's random source. */
 function randomSecret() {
@@ -51,7 +53,9 @@ export function SettingsPage() {
     const [settings, setSettings] = useState(null);
     const [loadError, setLoadError] = useState('');
     const [token, setToken] = useState('');
-    const [orgs, setOrgs] = useState('');
+    const [accounts, setAccounts] = useState(null);
+    const [accountsError, setAccountsError] = useState('');
+    const [excluded, setExcluded] = useState([]);
     const [interval, setIntervalHours] = useState('24');
     const [badges, setBadges] = useState(false);
     const [statusPage, setStatusPage] = useState(false);
@@ -67,7 +71,7 @@ export function SettingsPage() {
     const apply = (next) => {
         setSettings(next);
         if (!next.editable) return;
-        setOrgs(next.githubOrgs.join(', '));
+        setExcluded(next.githubExcludedOwners ?? []);
         setIntervalHours(String(next.syncIntervalHours));
         setBadges(next.publicBadges);
         setStatusPage(!!next.publicStatus);
@@ -91,6 +95,20 @@ export function SettingsPage() {
         return () => { active = false; };
     }, []);
 
+    // Asked again after every save: a new token sees other accounts.
+    useEffect(() => {
+        if (!settings?.editable) return undefined;
+        let active = true;
+        apiFetch('/api/settings/github/owners')
+            .then(async (res) => {
+                const body = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(body.error || 'Could not list the accounts');
+                if (active) { setAccounts(body); setAccountsError(''); }
+            })
+            .catch((err) => { if (active) { setAccounts(null); setAccountsError(err.message); } });
+        return () => { active = false; };
+    }, [settings]);
+
     const isLocked = (name) => settings?.locked?.includes(name);
 
     async function handleSubmit(e) {
@@ -101,7 +119,7 @@ export function SettingsPage() {
         // Send only what changed.
         const patch = {};
         if (token.trim()) patch.githubToken = token.trim();
-        if (parseOrgs(orgs).join(',') !== settings.githubOrgs.join(',')) patch.githubOrgs = parseOrgs(orgs);
+        if (!sameAccounts(excluded, settings.githubExcludedOwners ?? [])) patch.githubExcludedOwners = excluded;
         if (Number(interval) !== settings.syncIntervalHours) patch.syncIntervalHours = Number(interval);
         if (badges !== settings.publicBadges) patch.publicBadges = badges;
         if (statusPage !== !!settings.publicStatus) patch.publicStatus = statusPage;
@@ -190,15 +208,28 @@ export function SettingsPage() {
                                             onChange={(e) => setToken(e.target.value)}
                                         />
                                     </Field>
-                                    <Field
-                                        id="settings-orgs" label="Organizations" locked={isLocked('githubOrgs')}
-                                        hint="Comma-separated. Their repositories are added to your own."
-                                    >
-                                        <Input
-                                            id="settings-orgs" value={orgs} placeholder="my-org, another-org"
-                                            disabled={isLocked('githubOrgs')} onChange={(e) => setOrgs(e.target.value)}
-                                        />
-                                    </Field>
+                                    <div className="space-y-2">
+                                        <p className="text-sm font-medium text-gray-700">Accounts to sync</p>
+                                        {accountsError && <p role="alert" className="text-xs text-red-600">{accountsError}</p>}
+                                        {!accounts && !accountsError && <p className="text-xs text-gray-500">Loading the accounts…</p>}
+                                        {accounts && (
+                                            <OwnerPicker
+                                                owners={accounts.owners} viewer={accounts.viewer}
+                                                excluded={excluded} onChange={setExcluded}
+                                                disabled={isLocked('githubExcludedOwners')}
+                                            />
+                                        )}
+                                        <p className="text-xs text-gray-500">
+                                            {isLocked('githubExcludedOwners')
+                                                ? LOCKED_NOTE
+                                                : 'Every account your token can see is synced. Untick the ones to leave out; it applies from the next sync.'}
+                                        </p>
+                                        {settings.githubOrgs?.length > 0 && (
+                                            <p className="text-xs text-gray-500">
+                                                Added by GITHUB_ORGS: {settings.githubOrgs.join(', ')}.
+                                            </p>
+                                        )}
+                                    </div>
                                 </Section>
 
                                 <Section title="Sync">
