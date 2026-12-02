@@ -124,7 +124,7 @@ describe('app.repository', () => {
       };
       await appRepo.updateAppHealth(db, 'my-slug', health, testing);
       // With testing param → 19 SQL params
-      expect(mockQuery.mock.calls[0][2]).toHaveLength(19);
+      expect(mockQuery.mock.calls[0][2]).toHaveLength(20);
       expect(mockQuery.mock.calls[0][2][18]).toBe('my-slug');
     });
 
@@ -132,7 +132,7 @@ describe('app.repository', () => {
       mockQuery.mockResolvedValueOnce([]);
       await appRepo.updateAppHealth(db, 'my-slug', health);
       // Without testing param → 9 SQL params
-      expect(mockQuery.mock.calls[0][2]).toHaveLength(9);
+      expect(mockQuery.mock.calls[0][2]).toHaveLength(10);
       expect(mockQuery.mock.calls[0][2][8]).toBe('my-slug');
     });
   });

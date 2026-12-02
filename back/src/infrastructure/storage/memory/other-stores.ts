@@ -133,7 +133,7 @@ export function createAppStore(db: MemoryDb): AppStore {
       db.update('repo_apps', app, {
         has_ci: health.hasCi, has_tests: health.hasTests, has_readme: health.hasReadme,
         readme_lines: health.readmeLines, loc: health.loc, file_count: health.fileCount,
-        docs_quality: health.docsQuality, last_health_check: db.now(),
+        docs_quality: health.docsQuality, docs_missing: health.docsMissing ?? null, last_health_check: db.now(),
         ...coalesce({ stack: health.stack || null }),
         ...(testing && {
           has_unit_tests: testing.hasUnitTests, has_integration_tests: testing.hasIntegrationTests,

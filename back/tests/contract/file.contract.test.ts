@@ -201,10 +201,17 @@ describe('logical schema', () => {
       return 'text';
     };
 
+    // Columns added by migrations after the legacy schema.
+    const addedLater: Partial<Record<CollectionName, string[]>> = {
+      repos: ['docs_missing'],
+      repo_apps: ['docs_missing'],
+    };
+
     for (const collection of Object.keys(COLLECTIONS) as CollectionName[]) {
       const columns = rows.filter((r) => r.table_name === collection);
       if (columns.length === 0) continue; // collection added after the legacy schema
-      expect(columnsOf(collection).sort(), collection).toEqual(columns.map((c) => c.column_name).sort());
+      const logical = columnsOf(collection).filter((c) => !addedLater[collection]?.includes(c));
+      expect(logical.sort(), collection).toEqual(columns.map((c) => c.column_name).sort());
       for (const column of columns) {
         expect(columnType(collection, column.column_name), `${collection}.${column.column_name}`)
           .toBe(expectedType(column.data_type));

@@ -475,6 +475,13 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
         missing: { color: 'text-red-500', label: 'Missing' },
     };
 
+    // Tooltip for the README cell: line count plus the graded sections it lacks.
+    const readmeTitle = (lines, missing) => {
+        const base = `README: ${lines || 0} lines`;
+        if (!Array.isArray(missing)) return base;
+        return missing.length ? `${base} · Missing: ${missing.join(', ')}` : `${base} · All sections present`;
+    };
+
     const renderDocsQuality = (quality) => {
         const config = docsQualityConfig[quality];
         if (!config) return <CheckCircle size={16} className="text-green-500 mx-auto" />;
@@ -844,7 +851,7 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
                                         const hasReadme = aggregateBool(repo, 'hasReadme');
                                         const docsQuality = aggregateDocsQuality(repo);
                                         return hasReadme === true ? (
-                                            <ExternalLink href={`https://github.com/${repo.fullName}#readme`} title={`README: ${repo.readmeLines || 0} lines`}>
+                                            <ExternalLink href={`https://github.com/${repo.fullName}#readme`} title={readmeTitle(repo.readmeLines, repo.docsMissing)}>
                                                 {renderDocsQuality(docsQuality)}
                                             </ExternalLink>
                                         ) : renderBool(hasReadme);
@@ -940,7 +947,7 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
                                     </td>
                                     <td className="px-4 py-3 whitespace-nowrap text-center">
                                         {app.hasReadme === true ? (
-                                            <ExternalLink href={`https://github.com/${repo.fullName}/tree/${repo.defaultBranch || 'main'}/${app.appPath}#readme`} title={`README: ${app.readmeLines || 0} lines`}>
+                                            <ExternalLink href={`https://github.com/${repo.fullName}/tree/${repo.defaultBranch || 'main'}/${app.appPath}#readme`} title={readmeTitle(app.readmeLines, app.docsMissing)}>
                                                 {renderDocsQuality(app.docsQuality)}
                                             </ExternalLink>
                                         ) : renderBool(app.hasReadme)}

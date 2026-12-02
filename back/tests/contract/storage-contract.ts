@@ -326,7 +326,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
     describe('health', () => {
       it('stores a full health sync', async () => {
         await s.repos.refreshFromGitHub([ghRepo('a')]);
-        await s.health.updateRepoHealth('acme/a', HEALTH, 'node', 'good', {
+        await s.health.updateRepoHealth('acme/a', { ...HEALTH, docsMissing: ['license', 'toc'] }, 'node', 'good', {
           size: 512, default_branch: 'trunk', topics: ['cli'],
           license: { key: 'mit', name: 'MIT License' }, homepage: 'https://a.example.com',
           fork: true, parent: { full_name: 'up/a' }, has_issues: true, subscribers_count: 7,
@@ -336,6 +336,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         expect(repo).toMatchObject({
           has_ci: true, has_tests: true, has_readme: true, has_gitignore: true, readme_lines: 120,
           has_roadmap: false, stack: 'node', docs_quality: 'good', docs_file_count: 3,
+          docs_missing: ['license', 'toc'],
           repo_size_kb: 512, default_branch: 'trunk', topics: ['cli'],
           license_key: 'mit', license_name: 'MIT License', homepage: 'https://a.example.com',
           is_fork: true, parent_repo: 'up/a', has_issues: true, has_wiki: null,
@@ -464,7 +465,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
           loc: 500, fileCount: 9, stack: null, docsQuality: 'missing',
         };
         await s.apps.updateAppHealth('acme-mono-web', health);
-        await s.apps.updateAppHealth('acme-mono-api', { ...health, stack: 'go' }, {
+        await s.apps.updateAppHealth('acme-mono-api', { ...health, stack: 'go', docsMissing: ['usage'] }, {
           hasUnitTests: true, hasIntegrationTests: false, hasE2eTests: true, hasLintConfig: true,
           hasTypeChecking: false, hasSecurityScan: false, hasPerfTests: false,
           testFramework: 'vitest', e2eFramework: 'playwright', lintTool: null,
@@ -477,6 +478,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         expect(isIsoTimestamp(web.last_health_check)).toBe(true);
         expect(json(await s.apps.getApp('acme-mono-api'))).toMatchObject({
           stack: 'go', has_unit_tests: true, has_e2e_tests: true, e2e_framework: 'playwright', lint_tool: null,
+          docs_missing: ['usage'],
         });
 
         await s.apps.deleteStaleApps('acme/mono', []); // no-op by contract

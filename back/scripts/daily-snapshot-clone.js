@@ -190,6 +190,104 @@ function detectAppsFromDisk(cloneDir) {
   return apps;
 }
 
+// ── Docs quality by README sections ────────────────
+// Port of analyzeReadmeSections/calculateDocsQuality in
+// src/lib/github/detection.ts (this script is deployed standalone and cannot
+// import TypeScript). Keep both in sync.
+
+const ESSENTIAL_SECTIONS = ['description', 'install', 'usage', 'license'];
+const RECOMMENDED_SECTIONS = ['contributing', 'docs', 'badges', 'toc'];
+const HEADING_PATTERNS = {
+  install: /(?<!\p{L})(install(ation|ing)?|instalaci[oó]n|instalar|getting started|quick ?start|inicio r[aá]pido|empezar|empezando|primeros pasos|set ?up|requirements|requisitos|prerequisit(e|es|os))(?!\p{L})/iu,
+  usage: /(?<!\p{L})(usage|uso|examples?|ejemplos?|how to use|c[oó]mo usar|modo de uso|quick ?start|getting started|inicio r[aá]pido|try it|tutorial|commands|comandos|cli)(?!\p{L})/iu,
+  license: /(?<!\p{L})(licen[cs]e|licencia)(?!\p{L})/iu,
+  contributing: /(?<!\p{L})(contribut(ing|e|ion|ions)|contribuir|contribuciones|development|desarrollo)(?!\p{L})/iu,
+  docs: /(?<!\p{L})(documentation|documentaci[oó]n|docs|api|reference|referencia)(?!\p{L})/iu,
+  toc: /(?<!\p{L})(table of contents|contents|[ií]ndice|tabla de contenidos?)(?!\p{L})/iu,
+};
+const BADGE_PATTERN = /shields\.io|\/badge|badge\.svg|badgen\.net|\/badges?\//i;
+
+function parseReadme(content) {
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  const headings = [];
+  const intro = [];
+  let inFence = false;
+  let introDone = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s{0,3}(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    let heading = null;
+    const atx = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    const next = lines[i + 1];
+    if (atx) {
+      heading = { level: atx[1].length, text: atx[2] };
+    } else if (line.trim() && next !== undefined && /^\s{0,3}(=+|-+)\s*$/.test(next) && !/^\s*[-*+]\s/.test(line)) {
+      heading = { level: next.trim().startsWith('=') ? 1 : 2, text: line.trim() };
+      i++;
+    } else {
+      const html = /^\s*<h([1-6])[^>]*>(.*?)<\/h\1>/i.exec(line);
+      if (html) heading = { level: Number(html[1]), text: html[2].replace(/<[^>]+>/g, '') };
+    }
+    if (heading) {
+      headings.push(heading);
+      if (heading.level >= 2) introDone = true;
+      continue;
+    }
+    if (!introDone) intro.push(line);
+  }
+  return { headings, intro };
+}
+
+function isProse(line) {
+  const stripped = line
+    .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/^\s*>\s?/, '')
+    .trim();
+  return /[\p{L}]{3,}/u.test(stripped) && !/^[-=*_\s|:]+$/.test(stripped);
+}
+
+function analyzeReadmeSections(content, paths) {
+  const { headings, intro } = parseReadme(content);
+  const lower = paths.map(p => p.toLowerCase());
+  const hasHeading = (key) => headings.some(h => HEADING_PATTERNS[key].test(h.text));
+  const found = {
+    description: intro.some(isProse),
+    install: hasHeading('install'),
+    usage: hasHeading('usage'),
+    license: hasHeading('license') || lower.some(p => /^licen[cs]e(\.|$)/.test(p)),
+    contributing: hasHeading('contributing') || lower.some(p => /^(\.github\/)?contributing(\.|$)/.test(p)),
+    docs: hasHeading('docs') || lower.filter(p => p.startsWith('docs/') && p.endsWith('.md')).length >= 2,
+    badges: content.split('\n').slice(0, 15).some(l => BADGE_PATTERN.test(l)),
+    toc: hasHeading('toc'),
+  };
+  const all = [...ESSENTIAL_SECTIONS, ...RECOMMENDED_SECTIONS];
+  return { present: all.filter(k => found[k]), missing: all.filter(k => !found[k]) };
+}
+
+function calculateDocsQuality(hasReadme, sections) {
+  if (!hasReadme) return 'missing';
+  const essentials = ESSENTIAL_SECTIONS.filter(k => sections.present.includes(k)).length;
+  const recommended = RECOMMENDED_SECTIONS.filter(k => sections.present.includes(k)).length;
+  if (essentials === ESSENTIAL_SECTIONS.length && recommended >= 2) return 'excellent';
+  if (essentials >= 3) return 'good';
+  return 'needs_work';
+}
+
+/** Paths that grading looks at, relative to dir: root files, .github/ and docs/. */
+function listDocPaths(dir) {
+  const out = [];
+  const list = (sub) => {
+    try { return fs.readdirSync(path.join(dir, sub), { withFileTypes: true }); } catch { return []; }
+  };
+  for (const e of list('')) if (e.isFile()) out.push(e.name);
+  for (const e of list('.github')) if (e.isFile()) out.push(`.github/${e.name}`);
+  for (const e of list('docs')) if (e.isFile()) out.push(`docs/${e.name}`);
+  return out;
+}
+
 function checkAppHealthFromDisk(cloneDir, appPath) {
   const appDir = path.join(cloneDir, appPath);
 
@@ -197,8 +295,9 @@ function checkAppHealthFromDisk(cloneDir, appPath) {
   const readmePath = path.join(appDir, 'README.md');
   const hasReadme = fs.existsSync(readmePath);
   let readmeLines = 0;
+  let readmeContent = '';
   if (hasReadme) {
-    try { readmeLines = fs.readFileSync(readmePath, 'utf8').split('\n').length; } catch {}
+    try { readmeContent = fs.readFileSync(readmePath, 'utf8'); readmeLines = readmeContent.split('\n').length; } catch {}
   }
 
   // Tests
@@ -230,11 +329,12 @@ function checkAppHealthFromDisk(cloneDir, appPath) {
     ? countLocAndFiles(appDir)
     : { lines: 0, files: 0 };
 
-  // Docs quality (same formula as cloudflare/src/lib/github.ts calculateDocsQuality)
-  const docsQuality = !hasReadme ? 'missing'
-    : (readmeLines > 300 ? 'excellent' : readmeLines >= 50 ? 'good' : 'needs_work');
+  // Docs quality by README sections (unreadable README grades as empty)
+  const sections = analyzeReadmeSections(readmeContent, listDocPaths(appDir));
+  const docsQuality = calculateDocsQuality(hasReadme, sections);
+  const docsMissing = hasReadme ? sections.missing : [];
 
-  return { hasReadme, readmeLines, hasCi, hasTests, stack, loc, fileCount, docsQuality };
+  return { hasReadme, readmeLines, hasCi, hasTests, stack, loc, fileCount, docsQuality, docsMissing };
 }
 
 function getDirSizeKb(dir) {
@@ -368,18 +468,19 @@ async function persistApps(repoFullName, apps) {
 
     await query(`
       INSERT INTO repo_apps (repo_full_name, app_path, app_name, slug, stack, detection_source,
-        has_ci, has_tests, has_readme, readme_lines, loc, file_count, docs_quality, last_health_check)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
+        has_ci, has_tests, has_readme, readme_lines, loc, file_count, docs_quality, docs_missing, last_health_check)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
       ON CONFLICT (slug) DO UPDATE SET
         detection_source = EXCLUDED.detection_source,
         stack = COALESCE(EXCLUDED.stack, repo_apps.stack),
         has_ci = EXCLUDED.has_ci, has_tests = EXCLUDED.has_tests,
         has_readme = EXCLUDED.has_readme, readme_lines = EXCLUDED.readme_lines,
         loc = EXCLUDED.loc, file_count = EXCLUDED.file_count,
-        docs_quality = EXCLUDED.docs_quality, last_health_check = NOW()
+        docs_quality = EXCLUDED.docs_quality, docs_missing = EXCLUDED.docs_missing,
+        last_health_check = NOW()
     `, [repoFullName, app.app_path, app.app_name, slug, app.stack || null, app.detection_source,
         app.hasCi, app.hasTests, app.hasReadme, app.readmeLines,
-        app.loc, app.fileCount, app.docsQuality]);
+        app.loc, app.fileCount, app.docsQuality, JSON.stringify(app.docsMissing)]);
 
     synced++;
   }

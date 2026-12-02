@@ -62,7 +62,7 @@ function sqlLiteral(value: unknown, type: ColumnType, dialect: Dialect, column: 
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
-function columnDefinition(collection: CollectionName, column: string, dialect: Dialect): string {
+export function columnDefinition(collection: CollectionName, column: string, dialect: Dialect): string {
   const type = columnType(collection, column);
   if (column === 'id') {
     return dialect.name === 'postgres' ? 'id SERIAL PRIMARY KEY' : 'id INTEGER PRIMARY KEY AUTOINCREMENT';

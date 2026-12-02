@@ -1,9 +1,8 @@
 import type { AppContext } from '../application/context';
 import { ACTIONS } from '../domain/activity';
-import { getOctokit, getRepoReadme, computeCodeMetrics, countLocFromTarball } from '../lib/github';
+import { getOctokit, computeCodeMetrics, countLocFromTarball, readRepoFile } from '../lib/github';
 import type { TarballLocResult } from '../lib/github';
 import { runPipeline, runAppPipeline } from '../lib/analyzers/pipeline';
-import { calculateDocsQuality } from '../lib/github/detection';
 import { enrichFromGitHub } from '../lib/analyzers/github-enricher';
 import type { PipelineResult } from '../lib/analyzers/types';
 import type { SnapshotInput } from '../lib/metrics/types';
@@ -57,20 +56,15 @@ export async function syncRepoHealth(
   const tree = treeData.tree;
   const paths = tree.map(item => item.path || '');
 
+  // No clone here: analyzers read the files they need (the README) through the API.
+  const readFile = (path: string) => readRepoFile(octokit, owner, repo, path, repoData.default_branch);
+
   // Run the unified pipeline (same functions as batch sync)
   const result = await runPipeline({
     paths,
     language: repoData.language,
+    readFile,
   });
-
-  // In API mode (no cloneDir), supplement README line count from GitHub API
-  if (result.hasReadme && result.readmeLines === 0) {
-    const readme = await getRepoReadme(ctx.config, owner, repo);
-    if (readme) {
-      result.readmeLines = readme.content.split('\n').length;
-      result.docsQuality = calculateDocsQuality(result.hasReadme, result.readmeLines, result.docsFileCount);
-    }
-  }
 
   // Enrich with GitHub API metadata
   const metadata = await enrichFromGitHub(octokit, owner, repo);
@@ -180,7 +174,7 @@ export async function syncRepoHealth(
         });
 
         // Run per-app pipeline scoped to app path
-        const appResult = await runAppPipeline({ paths, language: null }, app.appPath);
+        const appResult = await runAppPipeline({ paths, language: null, readFile }, app.appPath);
 
         // Use tarball metrics if available, otherwise byte estimation
         let appLoc: number;
@@ -204,6 +198,7 @@ export async function syncRepoHealth(
           fileCount: appFileCount,
           stack: appResult.stack ?? null,
           docsQuality: appResult.docsQuality ?? 'missing',
+          docsMissing: appResult.docsMissing ?? [],
         }, {
           hasUnitTests: appResult.hasUnitTests ?? false,
           hasIntegrationTests: appResult.hasIntegrationTests ?? false,
@@ -258,11 +253,13 @@ export async function syncAppHealth(
   // Get tree from preloaded data or fetch fresh
   let tree: Array<{ path?: string; type?: string; size?: number }>;
   let paths: string[];
+  let ref: string | undefined;
   if (preloadedTree) {
     tree = preloadedTree;
     paths = preloadedTree.map((item: any) => item.path || '');
   } else {
     const { data: repoData } = await octokit.repos.get({ owner, repo });
+    ref = repoData.default_branch;
     const { data: treeData } = await octokit.git.getTree({
       owner, repo, tree_sha: repoData.default_branch, recursive: 'true',
     });
@@ -271,7 +268,8 @@ export async function syncAppHealth(
   }
 
   // Run pipeline scoped to app path
-  const appResult = await runAppPipeline({ paths, language: null }, appPath);
+  const readFile = (path: string) => readRepoFile(octokit, owner, repo, path, ref);
+  const appResult = await runAppPipeline({ paths, language: null, readFile }, appPath);
 
   // Use byte estimation for single-app sync (tarball only used in full repo sync)
   const appMetrics = computeCodeMetrics(tree, appPath);
@@ -285,6 +283,7 @@ export async function syncAppHealth(
     fileCount: appMetrics.fileCount,
     stack: appResult.stack ?? null,
     docsQuality: appResult.docsQuality ?? 'missing',
+    docsMissing: appResult.docsMissing ?? [],
   };
 
   await ctx.storage.apps.updateAppHealth(slug, health, {

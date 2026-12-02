@@ -51,6 +51,7 @@ export const REPO_DEFAULTS: Defaults = {
   e2e_framework: null,
   lint_tool: null,
   docs_quality: null,
+  docs_missing: null,
   has_docstrings: null,
   client: null,
   notes: null,
@@ -158,6 +159,7 @@ export const REPO_APP_DEFAULTS: Defaults = {
   loc: null,
   file_count: null,
   docs_quality: null,
+  docs_missing: null,
   detection_source: 'manual',
   last_health_check: null,
   created_at: NOW,
@@ -354,6 +356,9 @@ export const ALLOWED_VALUES: Record<string, readonly string[]> = {
 
 export type ColumnType = 'text' | 'int' | 'bool' | 'json' | 'timestamp' | 'date';
 
+/** JSON columns whose default is null, so the default alone does not reveal the type. */
+const NULLABLE_JSON_COLUMNS = new Set(['summary', 'docs_missing']);
+
 /** Integer columns whose default is null, so the default alone does not reveal the type. */
 const NULLABLE_INT_COLUMNS = new Set([
   'id', 'repo_id', 'group_id', 'test_coverage', 'readme_lines', 'complexity_score', 'duplication_pct',
@@ -365,7 +370,7 @@ const TIMESTAMP_COLUMN = /_at$|^last_health_check$|^last_docs_check$|^last_deep_
 export function columnType(collection: CollectionName, column: string): ColumnType {
   const fallback = (COLLECTIONS[collection] as Defaults)[column];
   if (column === 'snapshot_date' || column === 'day') return 'date';
-  if (column === 'summary' || (typeof fallback === 'object' && fallback !== null)) return 'json';
+  if (NULLABLE_JSON_COLUMNS.has(column) || (typeof fallback === 'object' && fallback !== null)) return 'json';
   if (fallback === NOW || TIMESTAMP_COLUMN.test(column)) return 'timestamp';
   if (typeof fallback === 'boolean' || /^(is|has)_/.test(column)) return 'bool';
   if (typeof fallback === 'number' || NULLABLE_INT_COLUMNS.has(column)) return 'int';

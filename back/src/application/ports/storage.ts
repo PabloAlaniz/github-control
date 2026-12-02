@@ -121,7 +121,7 @@ export interface MetaStore {
 
 export interface RepoHealthInput {
   hasCi: boolean; hasTests: boolean; hasReadme: boolean; hasGitignore: boolean;
-  readmeLines: number; hasRoadmap: boolean; docsFileCount: number;
+  readmeLines: number; hasRoadmap: boolean; docsFileCount: number; docsMissing?: string[];
   hasUnitTests: boolean; hasIntegrationTests: boolean; hasE2eTests: boolean;
   hasLintConfig: boolean; hasTypeChecking: boolean; hasSecurityScan: boolean; hasPerfTests: boolean;
   testFramework: string | null; e2eFramework: string | null; lintTool: string | null;
@@ -183,7 +183,7 @@ export interface AppUpsertInput {
 
 export interface AppHealthInput {
   hasCi: boolean; hasTests: boolean; hasReadme: boolean; readmeLines: number;
-  loc: number; fileCount: number; stack: string | null; docsQuality: string;
+  loc: number; fileCount: number; stack: string | null; docsQuality: string; docsMissing?: string[];
 }
 
 export interface AppTestingInput {

@@ -20,6 +20,8 @@ export interface HealthScoreInput {
   readmeLines?: number | null;
   hasRoadmap?: boolean | null;
   docsQuality?: 'excellent' | 'good' | 'needs_work' | 'missing' | null;
+  /** README sections the docs grade found missing (see analyzeReadmeSections). */
+  docsMissing?: string[] | null;
   // Code quality
   hasLintConfig?: boolean | null;
   hasTypeChecking?: boolean | null;
@@ -137,13 +139,15 @@ function readmeLengthCheck(lines: number | null | undefined): HealthCheck {
   };
 }
 
-function docsQualityCheck(quality: HealthScoreInput['docsQuality']): HealthCheck {
+function docsQualityCheck(quality: HealthScoreInput['docsQuality'], missing?: string[] | null): HealthCheck {
   const map: Record<string, number> = { excellent: 4, good: 3, needs_work: 1, missing: 0 };
   const earned = quality && quality in map ? map[quality] : 0;
   const passed = quality == null ? null : quality === 'missing' ? false : true;
   return {
     key: 'docsQuality',
-    label: quality ? `Docs quality: ${quality.replace('_', ' ')}` : 'Docs quality (unknown)',
+    label: !quality
+      ? 'Docs quality (unknown)'
+      : `Docs quality: ${quality.replace('_', ' ')}${missing?.length ? ` (missing: ${missing.join(', ')})` : ''}`,
     passed,
     weight: 4,
     earned,
@@ -247,6 +251,7 @@ export function repoRowToHealthInput(row: Record<string, any>): HealthScoreInput
     readmeLines: row.readme_lines ?? row.readmeLines,
     hasRoadmap: row.has_roadmap ?? row.hasRoadmap,
     docsQuality: row.docs_quality ?? row.docsQuality,
+    docsMissing: row.docs_missing ?? row.docsMissing,
     hasLintConfig: row.has_lint_config ?? row.hasLintConfig,
     hasTypeChecking: row.has_type_checking ?? row.hasTypeChecking,
     hasSecurityScan: row.has_security_scan ?? row.hasSecurityScan,
@@ -292,7 +297,7 @@ export function computeHealthScore(input: HealthScoreInput, health?: HealthPolic
     passCheck(input.hasReadme, 5, 'hasReadme', 'README present'),
     readmeLengthCheck(input.readmeLines),
     passCheck(input.hasRoadmap, 3, 'hasRoadmap', 'Roadmap present'),
-    docsQualityCheck(input.docsQuality),
+    docsQualityCheck(input.docsQuality, input.docsMissing),
   ]);
 
   const quality = buildCategory([

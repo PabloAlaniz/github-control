@@ -57,45 +57,52 @@ describe('health sync integration (real analyzers pipeline)', () => {
     vi.clearAllMocks();
   });
 
-  it('correctly detects a large README through the full chain', async () => {
+  function mockReadmeContent(content: string) {
+    const encoded = Buffer.from(content).toString('base64');
+    mockGetContent.mockImplementation(async ({ path }: { path: string }) => {
+      if (path === 'README.md') return { data: { content: encoded } };
+      throw Object.assign(new Error('Not Found'), { status: 404 });
+    });
+  }
+
+  it('reads the README through the contents API and grades it by its sections', async () => {
     mockQueryOne.mockResolvedValue({ language: 'TypeScript' });
     mockQuery.mockResolvedValue([]);
 
     mockRepoGet();
-    // Tree includes README.md so the analyzer detects it
-    mockGetTree.mockResolvedValue({ data: { tree: [{ path: 'src/index.ts' }, { path: 'README.md' }] } });
-
-    // getRepoReadme is called to supplement line count in API mode
-    const lines = Array.from({ length: 200 }, (_, i) => `Line ${i + 1}: documentation content`);
-    const encoded = Buffer.from(lines.join('\n')).toString('base64');
-    mockGetReadme.mockResolvedValue({ data: { content: encoded, sha: 'sha200' } });
+    mockGetTree.mockResolvedValue({ data: { tree: [{ path: 'src/index.ts' }, { path: 'README.md' }, { path: 'LICENSE' }] } });
+    mockReadmeContent([
+      '# Project',
+      '![CI](https://img.shields.io/badge/ci-passing-green)',
+      'A tool that does one thing well.',
+      '## Instalación', 'npm install', '## Uso', 'npx project', '## Contributing', 'PRs welcome.',
+    ].join('\n'));
 
     const res = await request('/api/repos/owner/repo/health/sync', { method: 'POST' });
     const body = await res.json();
 
     expect(res.status).toBe(200);
     expect(body.health.hasReadme).toBe(true);
-    expect(body.health.readmeLines).toBe(200);
-    expect(body.health.docsQuality).toBe('good');
+    expect(body.health.readmeLines).toBe(9);
+    expect(body.health.docsQuality).toBe('excellent');
+    expect(body.health.docsMissing).toEqual(['docs', 'toc']);
   });
 
-  it('returns excellent for a 400-line README', async () => {
+  it('grades a long README without install or usage sections as needs_work', async () => {
     mockQueryOne.mockResolvedValue({ language: 'Python' });
     mockQuery.mockResolvedValue([]);
 
     mockRepoGet('Python');
     mockGetTree.mockResolvedValue({ data: { tree: [{ path: 'main.py' }, { path: 'README.md' }] } });
-
-    const lines = Array.from({ length: 400 }, (_, i) => `Line ${i + 1}`);
-    const encoded = Buffer.from(lines.join('\n')).toString('base64');
-    mockGetReadme.mockResolvedValue({ data: { content: encoded, sha: 'sha400' } });
+    mockReadmeContent(['# Project', ...Array.from({ length: 400 }, (_, i) => `Line ${i + 1}`)].join('\n'));
 
     const res = await request('/api/repos/owner/repo/health/sync', { method: 'POST' });
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body.health.readmeLines).toBe(400);
-    expect(body.health.docsQuality).toBe('excellent');
+    expect(body.health.readmeLines).toBe(401);
+    expect(body.health.docsQuality).toBe('needs_work');
+    expect(body.health.docsMissing).toEqual(expect.arrayContaining(['install', 'usage', 'license']));
   });
 
   it('propagates rate limit errors with correct status code', async () => {
