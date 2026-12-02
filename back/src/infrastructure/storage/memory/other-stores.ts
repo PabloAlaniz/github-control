@@ -219,11 +219,13 @@ export function createMetricsStore(db: MemoryDb): MetricsStore {
         .map((m) => pick(m, ['full_name', ...REPO_METRIC_FIELDS, 'language', 'is_private', 'is_archived']));
     },
 
-    async getAggregate(days) {
+    async getAggregate(days, repos) {
       const since = addDays(db.today(), -days);
+      const only = repos ? new Set(repos) : null;
       const byDay = new Map<string, Row[]>();
       for (const m of history()) {
         if (m.snapshot_date < since || m.is_archived !== false) continue;
+        if (only && !only.has(m.full_name)) continue;
         byDay.set(m.snapshot_date, [...(byDay.get(m.snapshot_date) ?? []), m]);
       }
       const count = (rows: Row[], test: (r: Row) => boolean) => rows.filter(test).length;
@@ -272,8 +274,11 @@ export function createMetricsStore(db: MemoryDb): MetricsStore {
       return history().map((m) => m.snapshot_date as string).sort().at(-1) ?? null;
     },
 
-    async compareSnapshots(from, to) {
-      const at = (date: string) => new Map(history().filter((m) => m.snapshot_date === date).map((m) => [m.full_name, m]));
+    async compareSnapshots(from, to, repos) {
+      const only = repos ? new Set(repos) : null;
+      const at = (date: string) => new Map(history()
+        .filter((m) => m.snapshot_date === date && (!only || only.has(m.full_name)))
+        .map((m) => [m.full_name, m]));
       const fromRows = at(from);
       const toRows = at(to);
       const firstSeen = new Map<string, string>();

@@ -90,6 +90,20 @@ describe('traffic routes', () => {
     expect(bogus.days).toBe(14);
   });
 
+  it('summarizes only the listed repos', async () => {
+    await storage.traffic.upsertDaily('acme/api', [{ day: today, views: 10, views_unique: 4, clones: 2, clones_unique: 1 }]);
+    await storage.traffic.upsertDaily('acme/web', [{ day: today, views: 50, views_unique: 20, clones: 0, clones_unique: 0 }]);
+    const summary = (body: unknown) => request('/api/traffic/summary', { method: 'POST', body: JSON.stringify(body) });
+
+    const only = await (await summary({ days: 7, repos: ['acme/api'] })).json();
+    expect(only.days).toBe(7);
+    expect(only.totals.views).toBe(10);
+    expect(only.repos.map((r: any) => r.full_name)).toEqual(['acme/api']);
+
+    expect((await (await summary({})).json()).totals.views).toBe(60);
+    expect((await summary({ repos: [1] })).status).toBe(400);
+  });
+
   it('explains when the token cannot read traffic, and reports other failures', async () => {
     mockOctokit.repos.getViews.mockRejectedValue(Object.assign(new Error('Must have push access'), { status: 403 }));
     const denied = await request('/api/traffic/repo/acme/api/sync', { method: 'POST' });

@@ -13,13 +13,53 @@ vi.mock('@/lib/api', () => ({
 }));
 
 vi.mock('@/components/templates/DashboardLayout', () => ({
-    DashboardLayout: ({ stats, children }) => (
+    DashboardLayout: ({ sidebar, stats, children }) => (
         <div data-testid="layout">
+            <div data-testid="sidebar">{sidebar}</div>
             <div data-testid="stats">{stats}</div>
             <div data-testid="content">{children}</div>
         </div>
     ),
 }));
+
+// The repo list and the sidebar's filters: two public repos and one private one.
+const mockRepos = [
+    { fullName: 'owner/repo-a', name: 'repo-a', isPrivate: false, groups: [] },
+    { fullName: 'owner/new-repo', name: 'new-repo', isPrivate: false, groups: [] },
+    { fullName: 'owner/secret', name: 'secret', isPrivate: true, groups: [] },
+];
+let mockReposState = { repos: mockRepos, loading: false };
+vi.mock('@/hooks', () => ({
+    useGithubData: () => ({
+        ...mockReposState, groups: [], fetchAll: () => {},
+        createGroup: () => {}, deleteGroup: () => {}, addRepoToGroup: () => {},
+    }),
+}));
+vi.mock('@/hooks/useSavedViews', () => ({
+    useSavedViews: () => ({ views: [], saveView: () => {}, deleteView: () => {} }),
+}));
+vi.mock('@/components/molecules/SavedViews', () => ({ SavedViews: () => null }));
+// A stub sidebar: one select that sets the Visibility filter.
+vi.mock('@/components/organisms/SidebarPanel', () => ({
+    SidebarPanel: ({ repoFilters, onRepoFilterChange }) => (
+        <select
+            aria-label="Visibility"
+            value={repoFilters.visibility}
+            onChange={(e) => onRepoFilterChange({ ...repoFilters, visibility: e.target.value })}
+        >
+            <option value="all">All</option>
+            <option value="public">Public</option>
+            <option value="private">Private</option>
+        </select>
+    ),
+}));
+vi.mock('@/components/organisms/TrafficOverview', () => ({ TrafficOverview: () => null }));
+
+/** The JSON body of the last POST to `path`. */
+const lastBody = (path) => {
+    const calls = api.apiFetch.mock.calls.filter(([url]) => url === path);
+    return calls.length ? JSON.parse(calls[calls.length - 1][1].body) : undefined;
+};
 
 vi.mock('recharts', async () => {
     const actual = await vi.importActual('recharts');
@@ -115,6 +155,8 @@ describe('MetricsPage', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         router.useNavigate.mockReturnValue(mockNavigate);
+        mockReposState = { repos: mockRepos, loading: false };
+        window.history.replaceState(null, '', '/metrics');
     });
 
     it('renders loading state initially', () => {
@@ -200,14 +242,16 @@ describe('MetricsPage', () => {
             expect(screen.getByText('Total Repositories')).toBeInTheDocument();
         });
 
-        // Initially fetches with default timeRange=30
-        expect(api.apiFetch).toHaveBeenCalledWith('/api/metrics/aggregate?days=30');
+        // Initially fetches with default timeRange=30, for the repos the filter shows
+        expect(lastBody('/api/metrics/aggregate')).toEqual({
+            days: 30, repos: ['owner/new-repo', 'owner/repo-a', 'owner/secret'],
+        });
 
-        const select = screen.getByRole('combobox');
+        const select = screen.getByDisplayValue('30 days');
         fireEvent.change(select, { target: { value: '7' } });
 
         await waitFor(() => {
-            expect(api.apiFetch).toHaveBeenCalledWith('/api/metrics/aggregate?days=7');
+            expect(lastBody('/api/metrics/aggregate')?.days).toBe(7);
         });
     });
 
@@ -248,5 +292,45 @@ describe('MetricsPage', () => {
         // The new-repo should appear with "New" label
         expect(screen.getByText('new-repo')).toBeInTheDocument();
         expect(screen.getByText('12,000 LOC')).toBeInTheDocument();
+    });
+
+    describe('sidebar filters', () => {
+        it('limits metrics and repo activity to the filtered repos', async () => {
+            mockApiFetchWithData();
+            render(<MetricsPage />);
+            await waitFor(() => expect(screen.getByText('Total Repositories')).toBeInTheDocument());
+
+            fireEvent.change(screen.getByLabelText('Visibility'), { target: { value: 'public' } });
+
+            await waitFor(() => {
+                expect(lastBody('/api/metrics/aggregate')?.repos).toEqual(['owner/new-repo', 'owner/repo-a']);
+            });
+            await waitFor(() => {
+                expect(lastBody('/api/metrics/compare')?.repos).toEqual(['owner/new-repo', 'owner/repo-a']);
+            });
+            expect(screen.getByText(/2 of 3 repos in the current filter/)).toBeInTheDocument();
+            expect(window.location.search).toBe('?vis=public');
+        });
+
+        it('starts from the filter in the URL', async () => {
+            window.history.replaceState(null, '', '/metrics?vis=private');
+            mockApiFetchWithData();
+            render(<MetricsPage />);
+            await waitFor(() => expect(lastBody('/api/metrics/aggregate')?.repos).toEqual(['owner/secret']));
+        });
+
+        it('says so when no repo matches the filter, without asking for metrics', async () => {
+            window.history.replaceState(null, '', '/metrics?q=nothing-matches');
+            mockApiFetchWithData();
+            render(<MetricsPage />);
+            expect(await screen.findByText('No repos match the current filter')).toBeInTheDocument();
+        });
+
+        it('waits for the repo list before asking for metrics', () => {
+            mockReposState = { repos: [], loading: true };
+            mockApiFetchWithData();
+            render(<MetricsPage />);
+            expect(api.apiFetch).not.toHaveBeenCalledWith('/api/metrics/aggregate', expect.anything());
+        });
     });
 });

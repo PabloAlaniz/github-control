@@ -20,7 +20,8 @@ import { AiSummaryModal } from '../AiSummaryModal';
 import { RepoNotes } from '../../molecules/RepoNotes';
 import { BranchCleanupModal } from '../BranchCleanupModal';
 import { RepoSignals, SignalChips } from '../../molecules/RepoSignals';
-import { matchesSignalFilter, SIGNAL_KINDS } from '../../../lib/signals';
+import { SIGNAL_KINDS } from '../../../lib/signals';
+import { aggregateBool, matchesHealthFilter, matchesPriorityFilter } from '../../../lib/repoFilters';
 import { Sparkles } from 'lucide-react';
 import { useHotkeys } from '../../../hooks/useHotkeys';
 
@@ -62,14 +63,6 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
         }
     };
 
-    const aggregateBool = (repo, field) => {
-        if (!repo.isMonorepo || !repo.apps?.length) return repo[field];
-        const values = repo.apps.map(a => a[field]);
-        if (values.some(v => v === false)) return false;
-        if (values.every(v => v === true)) return true;
-        return null;
-    };
-
     const DOCS_QUALITY_ORDER = ['missing', 'needs_work', 'good', 'excellent'];
     const aggregateDocsQuality = (repo) => {
         if (!repo.isMonorepo || !repo.apps?.length) return repo.docsQuality;
@@ -83,52 +76,7 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
     const sortedRepos = useMemo(() => {
         let filtered = [...repos];
 
-        switch (healthFilter) {
-            case 'needs-ci':
-                filtered = filtered.filter(r => {
-                    const val = aggregateBool(r, 'hasCi');
-                    return val === false || val === null;
-                });
-                break;
-            case 'needs-tests':
-                filtered = filtered.filter(r => {
-                    const val = aggregateBool(r, 'hasTests');
-                    return val === false || val === null;
-                });
-                break;
-            case 'needs-readme':
-                filtered = filtered.filter(r => {
-                    const val = aggregateBool(r, 'hasReadme');
-                    return val === false || val === null;
-                });
-                break;
-            case 'needs-roadmap':
-                filtered = filtered.filter(r => r.hasRoadmap === false || r.hasRoadmap === null);
-                break;
-            case 'unchecked':
-                filtered = filtered.filter(r => r.hasCi === null && r.hasTests === null && r.hasReadme === null);
-                break;
-            case 'deleted':
-                filtered = filtered.filter(r => r.isDeleted === true);
-                break;
-            case 'paused':
-                filtered = filtered.filter(r => r.priority === 'paused');
-                break;
-            default:
-                // Signal-based filters (needs-standards, ...)
-                if (matchesSignalFilter({}, healthFilter) !== null) {
-                    filtered = filtered.filter(r => matchesSignalFilter(r, healthFilter));
-                }
-        }
-
-        // Priority filter
-        if (priorityFilter !== 'all') {
-            if (priorityFilter === 'none') {
-                filtered = filtered.filter(r => !r.priority);
-            } else {
-                filtered = filtered.filter(r => r.priority === priorityFilter);
-            }
-        }
+        filtered = filtered.filter(r => matchesHealthFilter(r, healthFilter) && matchesPriorityFilter(r, priorityFilter));
 
         const avgCoverage = (repo) => {
             if (repo.apps?.length > 0) {

@@ -53,14 +53,18 @@ export function createTrafficStore(db: MemoryDb): TrafficStore {
         .map((row) => ({ day: row.day, ...total([row]) }));
     },
 
-    async getDailyTotals(days) {
-      return [...groupBy(daily().filter((row) => row.day >= since(days)), 'day').entries()]
+    async getDailyTotals(days, repos) {
+      const only = repos ? new Set(repos) : null;
+      const rows = daily().filter((row) => row.day >= since(days) && (!only || only.has(row.full_name)));
+      return [...groupBy(rows, 'day').entries()]
         .sort(([a], [b]) => compareText(a, b))
         .map(([day, rows]) => ({ day, ...total(rows) }));
     },
 
-    async getTotalsByRepo(days) {
-      return [...groupBy(daily().filter((row) => row.day >= since(days)), 'full_name').entries()]
+    async getTotalsByRepo(days, repos) {
+      const only = repos ? new Set(repos) : null;
+      const rows = daily().filter((row) => row.day >= since(days) && (!only || only.has(row.full_name)));
+      return [...groupBy(rows, 'full_name').entries()]
         .map(([full_name, rows]) => ({ full_name, ...total(rows) }))
         .sort((a, b) => b.views - a.views || compareText(a.full_name, b.full_name));
     },

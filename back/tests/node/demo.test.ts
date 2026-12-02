@@ -56,6 +56,15 @@ describe('service check interval', () => {
 });
 
 describe('demo mode: what it allows', () => {
+  it('lets any demo read filtered metrics and traffic (POSTs that change nothing)', () => {
+    for (const mode of ['true', 'readonly']) {
+      expect(demoAllows(mode, 'POST', '/api/metrics/aggregate')).toBe(true);
+      expect(demoAllows(mode, 'POST', '/api/metrics/compare')).toBe(true);
+      expect(demoAllows(mode, 'POST', '/api/traffic/summary')).toBe(true);
+    }
+    expect(demoAllows('readonly', 'POST', '/api/traffic/repo/acme/api/sync')).toBe(false);
+  });
+
   it('lets an editable demo change local data only', () => {
     expect(demoAllows('true', 'GET', '/api/repos')).toBe(true);
     expect(demoAllows('true', 'PATCH', '/api/meta/acme/api')).toBe(true);

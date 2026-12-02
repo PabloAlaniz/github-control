@@ -9,6 +9,16 @@ import { useNavigate } from 'react-router-dom';
 import { Badge } from '../components/atoms/Badge';
 import { apiFetch } from '../lib/api';
 import { TrafficOverview } from '../components/organisms/TrafficOverview';
+import { SidebarPanel } from '../components/organisms/SidebarPanel';
+import { SavedViews } from '../components/molecules/SavedViews';
+import { useGithubData } from '../hooks';
+import { useRepoFilters } from '../hooks/useRepoFilters';
+import { useSavedViews } from '../hooks/useSavedViews';
+import { isInboxView } from '../lib/inbox';
+import { cycleGroups, EMPTY_GROUP_FILTER } from '../lib/groupFilter';
+import {
+  DEFAULT_VIEW_STATE, parseViewState, serializeViewState, writeViewQueryToUrl,
+} from '../lib/viewState';
 import {
   CHART_GRID_STROKE, chartTick, CHART_TOOLTIP_STYLE,
   CHART_TOOLTIP_LABEL_STYLE, CHART_LEGEND_STYLE
@@ -19,6 +29,15 @@ import {
   ResponsiveContainer
 } from 'recharts';
 
+/** POSTs a JSON body (the filtered metrics reads take the repo list in the body). */
+function postJson(path, body) {
+  return apiFetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
 export function MetricsPage() {
   const navigate = useNavigate();
   const [timeRange, setTimeRange] = useState('30');
@@ -27,33 +46,80 @@ export function MetricsPage() {
   const [loading, setLoading] = useState(true);
   const [compareData, setCompareData] = useState([]);
 
+  // Same repo filters as the dashboard, kept in the URL so a view can be shared or saved.
+  const {
+    repos, groups, loading: reposLoading, fetchAll,
+    createGroup, deleteGroup, addRepoToGroup,
+  } = useGithubData();
+  const {
+    repoFilters, setRepoFilters,
+    healthFilter, setHealthFilter,
+    priorityFilter, setPriorityFilter,
+    applyFilters, baseRepos, visibleRepos,
+    languages, uncheckedHealthCount,
+  } = useRepoFilters(repos);
+  useEffect(() => { fetchAll(); }, [fetchAll]);
+
+  const viewQuery = useMemo(
+    () => serializeViewState({ tab: 'default', repoFilters, healthFilter, priorityFilter }),
+    [repoFilters, healthFilter, priorityFilter]
+  );
+  useEffect(() => { writeViewQueryToUrl(viewQuery); }, [viewQuery]);
+  const { views: savedViews, saveView, deleteView } = useSavedViews();
+
+  // The repos the metrics cover. A stable key, so a new array with the same repos does not refetch.
+  const repoKey = useMemo(() => visibleRepos.map(r => r.fullName).sort().join('\n'), [visibleRepos]);
+  // Without a repo list (none synced, or it failed to load) the metrics cover every repo.
+  const repoFilter = useMemo(
+    () => (repos.length === 0 ? undefined : (repoKey ? repoKey.split('\n') : [])),
+    [repos.length, repoKey]
+  );
+
+  // Totals over time, then the per-repo changes across that period, for the filtered repos.
   useEffect(() => {
+    if (reposLoading) return;
+    if (repoFilter && repoFilter.length === 0) {
+      setAggregateData([]);
+      setCompareData([]);
+      setLoading(false);
+      return;
+    }
+    let active = true;
     const fetchMetrics = async () => {
       setLoading(true);
       try {
         const [aggregateRes, latestRes] = await Promise.all([
-          apiFetch(`/api/metrics/aggregate?days=${timeRange}`),
+          postJson('/api/metrics/aggregate', { days: Number(timeRange), repos: repoFilter }),
           apiFetch('/api/metrics/latest')
         ]);
 
-        if (aggregateRes.ok) {
-          const data = await aggregateRes.json();
-          setAggregateData(data.snapshots || []);
-        }
+        const snapshots = aggregateRes.ok ? (await aggregateRes.json()).snapshots || [] : [];
+        if (!active) return;
+        setAggregateData(snapshots);
 
         if (latestRes.ok) {
           const data = await latestRes.json();
-          setLatestSnapshot(data.latestSnapshot);
+          if (active) setLatestSnapshot(data.latestSnapshot);
         }
+
+        const from = snapshots[0]?.date;
+        const to = snapshots[snapshots.length - 1]?.date;
+        let changes = [];
+        if (from && to && from !== to) {
+          const compareRes = await postJson('/api/metrics/compare', { from, to, repos: repoFilter });
+          if (compareRes.ok) changes = (await compareRes.json()).changes || [];
+        }
+        if (active) setCompareData(changes);
       } catch (err) {
         console.error('Failed to fetch metrics:', err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchMetrics();
-  }, [timeRange]);
+    return () => { active = false; };
+  }, [timeRange, repoFilter, reposLoading]);
 
   const latest = aggregateData.length > 0 ? aggregateData[aggregateData.length - 1] : null;
   const previous = aggregateData.length > 1 ? aggregateData[aggregateData.length - 2] : null;
@@ -70,16 +136,6 @@ export function MetricsPage() {
     withReadme: s.health.reposWithReadme,
   })), [aggregateData]);
 
-  useEffect(() => {
-    if (aggregateData.length < 2) return;
-    const from = aggregateData[0].date;
-    const to = aggregateData[aggregateData.length - 1].date;
-    if (from === to) return;
-    apiFetch(`/api/metrics/compare?from=${from}&to=${to}`)
-      .then(res => res.ok ? res.json() : null)
-      .then(data => { if (data) setCompareData(data.changes || []); })
-      .catch(() => {});
-  }, [aggregateData]);
 
   const repoActivityData = useMemo(() =>
     compareData
@@ -107,8 +163,41 @@ export function MetricsPage() {
     return ((current - prev) / prev * 100).toFixed(1);
   };
 
+  const sidebar = (
+    <SidebarPanel
+      activeTab="default"
+      repoFilters={repoFilters}
+      onRepoFilterChange={setRepoFilters}
+      healthFilter={healthFilter}
+      onHealthFilterChange={(e) => setHealthFilter(e.target.value)}
+      priorityFilter={priorityFilter}
+      onPriorityFilterChange={(e) => setPriorityFilter(e.target.value)}
+      languages={languages}
+      uncheckedHealthCount={uncheckedHealthCount}
+      groups={groups}
+      repos={baseRepos}
+      groupFilter={repoFilters.groups}
+      onCycleGroup={(value) => setRepoFilters(prev => ({ ...prev, groups: cycleGroups(prev.groups, value) }))}
+      onResetGroups={() => setRepoFilters(prev => ({ ...prev, groups: EMPTY_GROUP_FILTER }))}
+      onCreateGroup={createGroup}
+      onDeleteGroup={deleteGroup}
+      onAddToGroup={addRepoToGroup}
+      views={
+        <SavedViews
+          views={savedViews.filter((view) => !isInboxView(view))}
+          currentQuery={viewQuery}
+          onApply={(view) => applyFilters(parseViewState(view.query))}
+          onSave={saveView}
+          onDelete={deleteView}
+          onReset={() => applyFilters(DEFAULT_VIEW_STATE)}
+        />
+      }
+    />
+  );
+
   return (
     <DashboardLayout
+      sidebar={sidebar}
       stats={
         <div className="space-y-4">
           <header className="flex items-center justify-between">
@@ -125,6 +214,7 @@ export function MetricsPage() {
                 <Text size="2xl" weight="bold">Repository Metrics</Text>
                 <Text size="sm" className="text-gray-500">
                   Historical tracking and trends
+                  {repoFilter && ` · ${repoFilter.length} of ${repos.length} repos in the current filter`}
                 </Text>
               </div>
             </div>
@@ -146,6 +236,12 @@ export function MetricsPage() {
             <div className="py-12 text-center">
               <Text className="text-gray-500">Loading metrics...</Text>
             </div>
+          ) : repoFilter && repoFilter.length === 0 ? (
+            <Card className="p-8 text-center">
+              <AlertCircle className="w-12 h-12 mx-auto mb-4 text-gray-400" />
+              <Text size="lg" weight="semibold" className="mb-2">No repos match the current filter</Text>
+              <Text className="text-gray-500">Change the filters in the sidebar to see their metrics.</Text>
+            </Card>
           ) : !latest ? (
             <Card className="p-8 text-center">
               <AlertCircle className="w-12 h-12 mx-auto mb-4 text-gray-400" />
@@ -477,7 +573,7 @@ export function MetricsPage() {
                 </div>
               </Card>
 
-              <TrafficOverview days={timeRange} />
+              <TrafficOverview days={timeRange} repos={repoFilter} />
 
               {/* Latest Snapshot Info */}
               {latestSnapshot && (

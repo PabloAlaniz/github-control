@@ -35,10 +35,14 @@ vi.mock('@back/lib/analyzers/github-enricher', () => ({
 
 import app from '@back/index';
 
-function request(path: string) {
-  const headers = new Headers();
+function request(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${mockEnv.API_KEY}`);
-  return app.request(path, { headers }, mockEnv);
+  return app.request(path, { ...init, headers }, mockEnv);
+}
+
+function post(path: string, body: unknown) {
+  return request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 
 describe('metrics routes', () => {
@@ -166,6 +170,52 @@ describe('metrics routes', () => {
 
       expect(res.status).toBe(500);
       expect(body.error).toBe('Internal server error');
+    });
+  });
+
+  // ── POST /api/metrics/aggregate, /compare ────────────
+
+  describe('POST /api/metrics/aggregate', () => {
+    it('limits the aggregate to the listed repos', async () => {
+      mockQuery.mockResolvedValueOnce([]);
+      const res = await post('/api/metrics/aggregate', { days: 7, repos: ['acme/a', 'acme/b'] });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).days).toBe(7);
+      const [, sql, params] = mockQuery.mock.calls[0];
+      expect(sql).toMatch(/full_name IN \(\$1, \$2\)/);
+      expect(params).toEqual(['acme/a', 'acme/b']);
+    });
+
+    it('covers every repo without a list', async () => {
+      mockQuery.mockResolvedValueOnce([]);
+      const res = await post('/api/metrics/aggregate', {});
+      expect(res.status).toBe(200);
+      expect((await res.json()).days).toBe(30);
+      expect(mockQuery.mock.calls[0][1]).not.toMatch(/full_name IN/);
+    });
+
+    it('rejects an invalid body', async () => {
+      expect((await post('/api/metrics/aggregate', { days: -1 })).status).toBe(400);
+      expect((await post('/api/metrics/aggregate', { repos: 'acme/a' })).status).toBe(400);
+      const res = await request('/api/metrics/aggregate', { method: 'POST', body: 'not json' });
+      expect(res.status).toBe(400);
+    });
+  });
+
+  describe('POST /api/metrics/compare', () => {
+    it('limits the comparison to the listed repos', async () => {
+      mockQuery.mockResolvedValueOnce([]);
+      const res = await post('/api/metrics/compare', { from: '2026-02-01', to: '2026-03-01', repos: ['acme/a'] });
+
+      expect(res.status).toBe(200);
+      const [, sql, params] = mockQuery.mock.calls[0];
+      expect(sql).toMatch(/full_name IN \(\$3\)/);
+      expect(params).toEqual(['2026-02-01', '2026-03-01', 'acme/a']);
+    });
+
+    it('needs both dates', async () => {
+      expect((await post('/api/metrics/compare', { from: '2026-02-01' })).status).toBe(400);
     });
   });
 

@@ -8,7 +8,6 @@ const DEFAULT_SERVICE_FILTERS = {
     status: 'all',
     language: 'all',
     groups: EMPTY_GROUP_FILTER,
-    sort: 'name',
 };
 
 export function useServiceFilters({ services, repos }) {
@@ -43,15 +42,6 @@ export function useServiceFilters({ services, repos }) {
             const linkedSlugs = repoByFullName.get(s.sourceRepoFullName)?.groups || [];
             if (!matchesGroupFilter(serviceFilters.groups, linkedSlugs)) return false;
             return true;
-        })
-        .sort((a, b) => {
-            switch (serviceFilters.sort) {
-                case 'name': return a.name.localeCompare(b.name);
-                case 'provider': return a.provider.localeCompare(b.provider);
-                case 'status': return (a.lastCheckStatus || 'unknown').localeCompare(b.lastCheckStatus || 'unknown');
-                case 'responseMs': return (a.lastCheckResponseMs ?? 99999) - (b.lastCheckResponseMs ?? 99999);
-                default: return 0;
-            }
         }), [services, serviceFilters, repoByFullName]);
 
     return {

@@ -235,12 +235,13 @@ export interface TrendRow {
 export interface MetricsStore {
   getRepoMetrics(fullName: string, days: number): Promise<Row[]>;
   getSnapshot(date: string): Promise<Row[]>;
-  getAggregate(days: number): Promise<Row[]>;
+  /** Per-day totals; `repos` limits them to those full names. */
+  getAggregate(days: number, repos?: string[]): Promise<Row[]>;
   /** Latest snapshot per repo minus the most recent one taken on/before (today - days). */
   getBulkTrends(days: number): Promise<TrendRow[]>;
   /** 'YYYY-MM-DD' of the most recent snapshot, or null when there is no history. */
   getLatestSnapshotDate(): Promise<string | null>;
-  compareSnapshots(from: string, to: string): Promise<Row[]>;
+  compareSnapshots(from: string, to: string, repos?: string[]): Promise<Row[]>;
   upsertSnapshot(input: SnapshotInput): Promise<void>;
 }
 
@@ -329,9 +330,9 @@ export interface TrafficStore {
   /** Per-day counts of one repo over the last `days` days, oldest first. */
   getDaily(fullName: string, days: number): Promise<TrafficDay[]>;
   /** Per-day counts summed over all repos, oldest first. */
-  getDailyTotals(days: number): Promise<TrafficDay[]>;
+  getDailyTotals(days: number, repos?: string[]): Promise<TrafficDay[]>;
   /** Totals per repo over the last `days` days, most viewed first. */
-  getTotalsByRepo(days: number): Promise<(Omit<TrafficDay, 'day'> & { full_name: string })[]>;
+  getTotalsByRepo(days: number, repos?: string[]): Promise<(Omit<TrafficDay, 'day'> & { full_name: string })[]>;
   /** The most recently recorded referrers or paths of a repo, busiest first. */
   getSources(fullName: string, kind: TrafficSourceKind): Promise<{ day: string | null; sources: TrafficSource[] }>;
 }

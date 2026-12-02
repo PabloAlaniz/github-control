@@ -552,6 +552,15 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         });
       });
 
+      it('limits the aggregate to a list of repos', async () => {
+        await seedHistory();
+        const days = json(await s.metrics.getAggregate(30, ['acme/b', 'acme/c']));
+        expect(days.map((d: any) => [d.snapshot_date, d.total_repos, d.total_loc])).toEqual([
+          [daysAgo(10), 1, 70], [today(), 1, 50],
+        ]);
+        expect(await s.metrics.getAggregate(30, [])).toEqual([]);
+      });
+
       it('computes trends against the latest snapshot at or before the period start', async () => {
         await seedHistory();
         expect(json(await s.metrics.getBulkTrends(30))).toEqual([
@@ -571,6 +580,9 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
           ['acme/c', -70, false, true],
           ['acme/b', 50, true, false],
         ]);
+        expect(json(await s.metrics.compareSnapshots(daysAgo(10), today(), ['acme/a', 'acme/b']))
+          .map((c: any) => [c.full_name, c.loc_delta])).toEqual([['acme/a', 150], ['acme/b', 50]]);
+        expect(await s.metrics.compareSnapshots(daysAgo(10), today(), [])).toEqual([]);
         expect(changes[1]).toEqual({
           full_name: 'acme/a', loc_delta: 150, file_count_delta: 8, repo_size_kb_delta: 0,
           stars_delta: 2, forks_delta: 0, open_issues_delta: -3,
@@ -763,6 +775,11 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         expect(await s.traffic.getTotalsByRepo(0)).toEqual(
           [expect.objectContaining({ full_name: 'acme/a', views: 5 })],
         );
+
+        // Limited to a list of repos
+        expect(json(await s.traffic.getDailyTotals(14, ['acme/b']))).toEqual([day(daysAgo(1), 100)]);
+        expect(json(await s.traffic.getTotalsByRepo(14, ['acme/a'])).map((r: any) => r.full_name)).toEqual(['acme/a']);
+        expect(await s.traffic.getTotalsByRepo(14, [])).toEqual([]);
       });
 
       it('keeps the latest referrers and paths per repo', async () => {

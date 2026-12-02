@@ -9,14 +9,17 @@ import { useTheme } from '../../../hooks/useTheme';
 import { logout } from '../../../lib/auth';
 import { cn } from '../../../lib/utils';
 
-/** Where the app can take you. `match` says which paths light the item up. */
+/**
+ * Where the app can take you. `match` says which paths light the item up;
+ * `repoFilters` marks the pages that share the repos sidebar filters.
+ */
 export const NAV_ITEMS = [
-    { path: '/', label: 'Repos', icon: LayoutGrid, match: (pathname) => pathname === '/' },
+    { path: '/', label: 'Repos', icon: LayoutGrid, match: (pathname) => pathname === '/', repoFilters: true },
     { path: '/inbox', label: 'Inbox', icon: Inbox },
     { path: '/alerts', label: 'Alerts', icon: Bell },
     { path: '/report', label: 'Report', icon: Newspaper },
     { path: '/search', label: 'Search', icon: FileSearch },
-    { path: '/metrics', label: 'Metrics', icon: BarChart3 },
+    { path: '/metrics', label: 'Metrics', icon: BarChart3, repoFilters: true },
     { path: '/dependencies', label: 'Deps', icon: Package },
     { path: '/activity', label: 'Activity', icon: Activity },
     { path: '/policy', label: 'Policy', icon: ScrollText },
@@ -56,6 +59,10 @@ export function AppNav() {
     }, [pathname, refresh]);
 
     const go = (path) => { setOpen(false); navigate(path); };
+    // Between pages that share the repos filters, the filters (kept in the query) come along.
+    // Read from window: the pages rewrite the query with history.replaceState, out of the router's sight.
+    const sharesFilters = NAV_ITEMS.some((item) => item.repoFilters && item.path === pathname);
+    const goTo = (item) => go(item.repoFilters && sharesFilters ? `${item.path}${window.location.search}` : item.path);
     const signOut = () => { logout(); go('/login'); };
     const ThemeIcon = THEME_ICONS[theme];
     const badge = (item) => (item.path === '/alerts' ? alertCount : 0);
@@ -69,7 +76,7 @@ export function AppNav() {
                     const active = isActive(item, pathname);
                     return (
                         <button
-                            key={item.path} type="button" onClick={() => go(item.path)}
+                            key={item.path} type="button" onClick={() => goTo(item)}
                             aria-current={active ? 'page' : undefined} aria-label={label(item)} title={label(item)}
                             className={cn(
                                 'relative flex w-14 flex-col items-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium transition-colors',
@@ -111,7 +118,7 @@ export function AppNav() {
                         const active = isActive(item, pathname);
                         return (
                             <button
-                                key={item.path} type="button" onClick={() => go(item.path)} aria-current={active ? 'page' : undefined}
+                                key={item.path} type="button" onClick={() => goTo(item)} aria-current={active ? 'page' : undefined}
                                 className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm', active ? 'bg-blue-50 font-medium text-blue-700' : 'text-gray-700 hover:bg-gray-100')}
                             >
                                 <item.icon size={18} />

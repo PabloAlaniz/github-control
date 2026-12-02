@@ -10,7 +10,6 @@ export const DEFAULT_REPO_FILTERS = {
     language: 'all',
     visibility: 'all',
     groups: EMPTY_GROUP_FILTER,
-    sort: 'updated',
     hideArchived: true,
     hidePaused: true,
     staleOnly: false,
@@ -26,7 +25,6 @@ export const DEFAULT_VIEW_STATE = {
 const TABS = ['default', 'testing', 'infrastructure'];
 const STATUSES = ['all', 'active', 'inactive', 'abandoned'];
 const VISIBILITIES = ['all', 'public', 'private'];
-const SORTS = ['updated', 'name', 'stars'];
 const HEALTH = ['all', 'unchecked', 'needs-ci', 'needs-tests', 'needs-readme', 'needs-roadmap', 'needs-standards', 'security-alerts', 'unreleased', 'branch-cleanup', 'ci-unreliable', 'config-drift', 'eol-runtime', 'paused', 'deleted'];
 const PRIORITIES = ['all', 'high', 'medium', 'low', 'paused', 'none'];
 
@@ -46,7 +44,6 @@ export function serializeViewState({ tab, repoFilters, healthFilter, priorityFil
     if (priorityFilter !== 'all') params.set('priority', priorityFilter);
     if (f.groups.include.length > 0) params.set('groups', [...f.groups.include].sort().join(','));
     if (f.groups.exclude.length > 0) params.set('xgroups', [...f.groups.exclude].sort().join(','));
-    if (f.sort !== 'updated') params.set('sort', f.sort);
     if (!f.hideArchived) params.set('archived', '1');
     if (!f.hidePaused) params.set('paused', '1');
     if (f.staleOnly) params.set('stale', '1');
@@ -64,7 +61,6 @@ export function parseViewState(search = '') {
             language: params.get('lang') || 'all',
             visibility: oneOf(params.get('vis'), VISIBILITIES, 'all'),
             groups: { include: list(params.get('groups')), exclude: list(params.get('xgroups')) },
-            sort: oneOf(params.get('sort'), SORTS, 'updated'),
             hideArchived: params.get('archived') !== '1',
             hidePaused: params.get('paused') !== '1',
             staleOnly: params.get('stale') === '1',

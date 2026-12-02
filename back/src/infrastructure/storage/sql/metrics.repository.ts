@@ -1,6 +1,7 @@
 import type { SqlClient } from './client';
 import type { SnapshotInput } from '../../../lib/metrics/types';
 import { upsertSnapshotSql, snapshotParams } from '../../../lib/metrics/snapshot-sql';
+import { inListCondition } from './filters';
 
 // ── Reads ──────────────────────────────────────────
 
@@ -27,7 +28,8 @@ export async function getSnapshot(db: SqlClient, date: string) {
   `, [date]);
 }
 
-export async function getAggregate(db: SqlClient, days: number) {
+export async function getAggregate(db: SqlClient, days: number, repos?: string[]) {
+  const only = inListCondition('full_name', repos, 1);
   return db.query(`
     SELECT CAST(snapshot_date AS TEXT) AS snapshot_date,
       CAST(COUNT(*) AS INTEGER) as total_repos,
@@ -43,10 +45,10 @@ export async function getAggregate(db: SqlClient, days: number) {
       CAST(COUNT(*) FILTER (WHERE docs_quality = 'needs_work') AS INTEGER) as repos_docs_needs_work,
       CAST(COUNT(*) FILTER (WHERE docs_quality = 'missing') AS INTEGER) as repos_docs_missing
     FROM repo_metrics_history
-    WHERE snapshot_date >= ${db.dialect.daysAgoDate(days)} AND is_archived = false
+    WHERE snapshot_date >= ${db.dialect.daysAgoDate(days)} AND is_archived = false${only.sql}
     GROUP BY snapshot_date
     ORDER BY snapshot_date ASC
-  `);
+  `, only.params);
 }
 
 /**
@@ -94,15 +96,16 @@ export async function getLatestSnapshotDate(db: SqlClient) {
   return row?.latest ?? null;
 }
 
-export async function compareSnapshots(db: SqlClient, from: string, to: string) {
+export async function compareSnapshots(db: SqlClient, from: string, to: string, repos?: string[]) {
+  const only = inListCondition('full_name', repos, 3);
   return db.query(`
     WITH from_snapshot AS (
       SELECT full_name, loc, file_count, repo_size_kb, stars, forks, open_issues
-      FROM repo_metrics_history WHERE snapshot_date = $1
+      FROM repo_metrics_history WHERE snapshot_date = $1${only.sql}
     ),
     to_snapshot AS (
       SELECT full_name, loc, file_count, repo_size_kb, stars, forks, open_issues
-      FROM repo_metrics_history WHERE snapshot_date = $2
+      FROM repo_metrics_history WHERE snapshot_date = $2${only.sql}
     ),
     first_seen AS (
       SELECT full_name, MIN(snapshot_date) as first_snapshot
@@ -127,7 +130,7 @@ export async function compareSnapshots(db: SqlClient, from: string, to: string) 
     FULL OUTER JOIN from_snapshot f USING (full_name)
     LEFT JOIN first_seen fs ON fs.full_name = COALESCE(f.full_name, t.full_name)
     ORDER BY ABS(COALESCE(t.loc, 0) - COALESCE(f.loc, 0)) DESC, COALESCE(f.full_name, t.full_name)
-  `, [from, to]);
+  `, [from, to, ...only.params]);
 }
 
 // ── Writes ─────────────────────────────────────────

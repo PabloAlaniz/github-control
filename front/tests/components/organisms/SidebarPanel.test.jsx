@@ -17,13 +17,13 @@ describe('SidebarPanel', () => {
     const defaultProps = {
         activeTab: 'default',
         onTabChange: vi.fn(),
-        repoFilters: { search: '', status: 'all', language: 'all', visibility: 'all', groups: { include: [], exclude: [] }, sort: 'updated', hideArchived: true, hidePaused: true },
+        repoFilters: { search: '', status: 'all', language: 'all', visibility: 'all', groups: { include: [], exclude: [] }, hideArchived: true, hidePaused: true },
         onRepoFilterChange: vi.fn(),
         healthFilter: 'all',
         onHealthFilterChange: vi.fn(),
         languages: ['JavaScript', 'Python'],
         uncheckedHealthCount: 0,
-        serviceFilters: { search: '', provider: 'all', env: 'all', status: 'all', language: 'all', groups: { include: [], exclude: [] }, sort: 'name' },
+        serviceFilters: { search: '', provider: 'all', env: 'all', status: 'all', language: 'all', groups: { include: [], exclude: [] } },
         onServiceFilterChange: vi.fn(),
         services: [],
         serviceLanguages: [],
@@ -82,7 +82,8 @@ describe('SidebarPanel', () => {
         expect(screen.getByTestId('filter-Language')).toBeInTheDocument();
         expect(screen.getByTestId('filter-Visibility')).toBeInTheDocument();
         expect(screen.getByTestId('filter-Health')).toBeInTheDocument();
-        expect(screen.getByTestId('filter-Sort')).toBeInTheDocument();
+        // Tables sort by their headers; the sidebar has no Sort.
+        expect(screen.queryByTestId('filter-Sort')).not.toBeInTheDocument();
     });
 
     it('renders service filter selects in infrastructure view', () => {
@@ -91,7 +92,7 @@ describe('SidebarPanel', () => {
         expect(screen.getByTestId('filter-Environment')).toBeInTheDocument();
         expect(screen.getByTestId('filter-Status')).toBeInTheDocument();
         expect(screen.getByTestId('filter-Language')).toBeInTheDocument();
-        expect(screen.getByTestId('filter-Sort')).toBeInTheDocument();
+        expect(screen.queryByTestId('filter-Sort')).not.toBeInTheDocument();
     });
 
     it('renders "All Repos" button in groups section with correct count', () => {

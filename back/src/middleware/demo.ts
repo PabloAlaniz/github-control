@@ -25,6 +25,9 @@ const GITHUB_READS = [
 /** Requests that are not GETs but change nothing: fine in any demo. */
 const DRY_RUNS = [
   /^\/api\/policy\/plan$/,
+  // Filtered metrics and traffic reads (POST only because the repo list can be long).
+  /^\/api\/metrics\/(aggregate|compare)$/,
+  /^\/api\/traffic\/summary$/,
   // MCP messages are POSTs; what a tool does goes through this guard again as its own request.
   /^\/api\/mcp$/,
 ];

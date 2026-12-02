@@ -88,13 +88,6 @@ function RepoFilters({ filters, onFilterChange, languages, healthFilter, onHealt
                     <option value="none">No Priority</option>
                 </Select>
             </FilterGroup>
-            <FilterGroup label="Sort">
-                <Select value={filters.sort} onChange={(e) => handleChange('sort', e.target.value)}>
-                    <option value="updated">Last Updated</option>
-                    <option value="name">Name</option>
-                    <option value="stars">Stars</option>
-                </Select>
-            </FilterGroup>
             <div className="space-y-1.5 pt-1">
                 <Checkbox
                     label="Hide Archived"
@@ -159,14 +152,6 @@ function ServiceFilters({ filters, onFilterChange, providers, envs, languages })
                     {languages.map(lang => (
                         <option key={lang} value={lang}>{lang}</option>
                     ))}
-                </Select>
-            </FilterGroup>
-            <FilterGroup label="Sort">
-                <Select value={filters.sort} onChange={(e) => handleChange('sort', e.target.value)}>
-                    <option value="name">Name</option>
-                    <option value="provider">Provider</option>
-                    <option value="status">Status</option>
-                    <option value="responseMs">Response Time</option>
                 </Select>
             </FilterGroup>
         </>

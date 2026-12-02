@@ -1,6 +1,8 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { serviceContext, type HttpEnv } from '../http/context';
 import { syncRepoTraffic } from '../services/traffic.service';
+import { parseJson } from '../http/parse-json';
+import { TrafficSummaryQuerySchema } from '../schemas/metrics';
 
 export const trafficRoutes = new Hono<HttpEnv>();
 
@@ -12,10 +14,9 @@ function daysParam(value: string | undefined, fallback: number): number {
 }
 
 // Traffic across all repos: per-day totals and a ranking of repos.
-trafficRoutes.get('/summary', async (c) => {
-  const days = daysParam(c.req.query('days'), 14);
+async function summary(c: Context<HttpEnv>, days: number, only?: string[]) {
   const { traffic } = c.var.storage;
-  const [daily, repos] = await Promise.all([traffic.getDailyTotals(days), traffic.getTotalsByRepo(days)]);
+  const [daily, repos] = await Promise.all([traffic.getDailyTotals(days, only), traffic.getTotalsByRepo(days, only)]);
   const totals = { views: 0, views_unique: 0, clones: 0, clones_unique: 0 };
   for (const repo of repos) {
     totals.views += repo.views;
@@ -24,6 +25,15 @@ trafficRoutes.get('/summary', async (c) => {
     totals.clones_unique += repo.clones_unique;
   }
   return c.json({ days, totals, daily, repos });
+}
+
+trafficRoutes.get('/summary', (c) => summary(c, daysParam(c.req.query('days'), 14)));
+
+// Same, limited to a list of repos (the dashboard's current filter); POST because the list can be long.
+trafficRoutes.post('/summary', async (c) => {
+  const input = await parseJson(c, TrafficSummaryQuerySchema);
+  if ('response' in input) return input.response;
+  return summary(c, input.data.days, input.data.repos);
 });
 
 // Traffic of one repo: daily history plus the latest referrers and popular paths.
