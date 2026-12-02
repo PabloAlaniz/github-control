@@ -82,6 +82,21 @@ interface ParsedReadme {
   intro: string[];
 }
 
+/**
+ * Drops HTML tags, keeping their text. Only used to match heading and prose
+ * text against patterns; the result is never rendered.
+ */
+function stripTags(text: string): string {
+  let out = '';
+  let inTag = false;
+  for (const ch of text) {
+    if (ch === '<') inTag = true;
+    else if (ch === '>' && inTag) inTag = false;
+    else if (!inTag) out += ch;
+  }
+  return out;
+}
+
 function parseReadme(content: string): ParsedReadme {
   const lines = content.replace(/\r\n?/g, '\n').split('\n');
   const headings: ParsedReadme['headings'] = [];
@@ -104,7 +119,7 @@ function parseReadme(content: string): ParsedReadme {
       i++;
     } else {
       const html = /^\s*<h([1-6])[^>]*>(.*?)<\/h\1>/i.exec(line);
-      if (html) heading = { level: Number(html[1]), text: html[2].replace(/<[^>]+>/g, '') };
+      if (html) heading = { level: Number(html[1]), text: stripTags(html[2]) };
     }
 
     if (heading) {
@@ -119,10 +134,9 @@ function parseReadme(content: string): ParsedReadme {
 
 /** A line of real prose: not blank, not only images/badges/links-to-images, not an HTML tag line. */
 function isProse(line: string): boolean {
-  const stripped = line
+  const stripped = stripTags(line
     .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, '') // linked images
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '') // images
-    .replace(/<[^>]+>/g, '') // HTML tags
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')) // images
     .replace(/^\s*>\s?/, '')
     .trim();
   return /[\p{L}]{3,}/u.test(stripped) && !/^[-=*_\s|:]+$/.test(stripped);

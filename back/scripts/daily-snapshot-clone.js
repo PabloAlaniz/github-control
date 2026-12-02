@@ -207,6 +207,18 @@ const HEADING_PATTERNS = {
 };
 const BADGE_PATTERN = /shields\.io|\/badge|badge\.svg|badgen\.net|\/badges?\//i;
 
+// Drops HTML tags, keeping their text (only matched against patterns, never rendered).
+function stripTags(text) {
+  let out = '';
+  let inTag = false;
+  for (const ch of text) {
+    if (ch === '<') inTag = true;
+    else if (ch === '>' && inTag) inTag = false;
+    else if (!inTag) out += ch;
+  }
+  return out;
+}
+
 function parseReadme(content) {
   const lines = content.replace(/\r\n?/g, '\n').split('\n');
   const headings = [];
@@ -227,7 +239,7 @@ function parseReadme(content) {
       i++;
     } else {
       const html = /^\s*<h([1-6])[^>]*>(.*?)<\/h\1>/i.exec(line);
-      if (html) heading = { level: Number(html[1]), text: html[2].replace(/<[^>]+>/g, '') };
+      if (html) heading = { level: Number(html[1]), text: stripTags(html[2]) };
     }
     if (heading) {
       headings.push(heading);
@@ -240,10 +252,9 @@ function parseReadme(content) {
 }
 
 function isProse(line) {
-  const stripped = line
+  const stripped = stripTags(line
     .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, '')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/<[^>]+>/g, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ''))
     .replace(/^\s*>\s?/, '')
     .trim();
   return /[\p{L}]{3,}/u.test(stripped) && !/^[-=*_\s|:]+$/.test(stripped);
