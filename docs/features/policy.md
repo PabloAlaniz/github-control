@@ -40,6 +40,10 @@ alerts:
       when: { check: codeowners }
       only: public          # optional: public or private
 
+activity:                   # the Status of a repo, by days since its last commit
+  active_days: 30           # under this: Active
+  abandoned_days: 180       # from this on: Abandoned (Inactive in between)
+
 signals:
   openssf_scorecard: true   # fetch the OpenSSF Scorecard of public repos
   known_vulnerabilities: true   # look the versions pinned in lockfiles up in the OSV database
@@ -57,6 +61,8 @@ A rule watches exactly one condition:
 | `scorecard_below: N` | the OpenSSF Scorecard is under N (0 to 10) |
 | `vulnerabilities_over: N` | more than N known vulnerabilities in the pinned dependencies (needs `known_vulnerabilities`) |
 | `eol_runtime: true` | the repo declares a runtime past its end of life |
+
+`activity` sets what the **Status** filter of the sidebar and the dot on each repo card mean: a repo is Active under `active_days` since its last commit, Abandoned from `abandoned_days` on (or when it has no commit date) and Inactive in between. The **Only stale** checkbox and the Stale badge follow it too: they mark repos with commits that are no longer Active. `active_days` must be less than `abandoned_days`.
 
 Rule alerts show up with the others, as the kind "Policy rule", and go to the same channels.
 

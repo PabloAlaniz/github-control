@@ -39,16 +39,6 @@ export function getLanguageColor(language) {
     return LANGUAGE_COLORS[language] || LANGUAGE_COLORS.Unknown || '#6b7280';
 }
 
-// Activity Status Logic
-export function getActivityStatus(repo) {
-    if (!repo.pushedAt && !repo.lastCommitDate) return 'abandoned';
-    const lastPush = new Date(repo.pushedAt || repo.lastCommitDate);
-    const daysSince = (Date.now() - lastPush) / (1000 * 60 * 60 * 24);
-    if (daysSince < 30) return 'active';
-    if (daysSince < 180) return 'inactive';
-    return 'abandoned';
-}
-
 /**
  * Days since the last commit on a repo. Tries lastCommitAt then pushedAt then lastCommitDate.
  * Returns null if no usable date is available.
@@ -62,10 +52,11 @@ export function daysSinceLastCommit(repo) {
 }
 
 /**
- * Repo is "stale" when its last commit is older than `thresholdDays` (default 30).
+ * Repo is "stale" when it has commits but is no longer active: its last commit is
+ * at least `activity.active_days` of the policy old (the server sets `activityStatus`).
  * Repos without commit data are not considered stale (returns false).
  */
-export function isStale(repo, thresholdDays = 30) {
-    const days = daysSinceLastCommit(repo);
-    return days !== null && days > thresholdDays;
+export function isStale(repo) {
+    if (daysSinceLastCommit(repo) === null) return false;
+    return repo.activityStatus === 'inactive' || repo.activityStatus === 'abandoned';
 }

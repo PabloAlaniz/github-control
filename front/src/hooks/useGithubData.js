@@ -45,6 +45,7 @@ export function mapRepo(r) {
         defaultBranch: r.default_branch ?? r.defaultBranch,
         openIssues: r.open_issues ?? r.openIssues,
         lastCommitAt: r.last_commit_at ?? r.lastCommitAt,
+        activityStatus: r.activity_status ?? r.activityStatus ?? null,
         hasCi: r.has_ci ?? r.hasCi,
         hasTests: r.has_tests ?? r.hasTests,
         hasReadme: r.has_readme ?? r.hasReadme,
