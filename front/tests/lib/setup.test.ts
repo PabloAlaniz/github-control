@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchSetupStatus, submitSetup } from '@/lib/setup';
+import { fetchSetupStatus, submitSetup, verifySetupCode } from '@/lib/setup';
 
 const respond = (status: number, body: unknown) =>
   vi.fn().mockResolvedValue({ ok: status >= 200 && status < 300, status, json: async () => body });
@@ -36,13 +36,26 @@ describe('submitSetup', () => {
     }));
   });
 
-  it('raises the server message with field details', async () => {
-    vi.stubGlobal('fetch', respond(400, {
-      error: 'Invalid setup data',
-      details: { fieldErrors: { admin: ['Password must be at least 8 characters'] } },
+  it('raises the server message with the field it belongs to', async () => {
+    vi.stubGlobal('fetch', respond(400, { error: 'Password must be at least 8 characters', field: 'password' }));
+    await expect(submitSetup({ setupCode: 'c' })).rejects.toMatchObject({
+      message: 'Password must be at least 8 characters', field: 'password', status: 400,
+    });
+  });
+
+  it('says so when the server cannot be reached', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(submitSetup({ setupCode: 'c' })).rejects.toThrow('Could not reach the server');
+  });
+});
+
+describe('verifySetupCode', () => {
+  it('posts the code and raises a rejection', async () => {
+    const fetchMock = respond(403, { error: 'That is not the current setup code.', field: 'setupCode' });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(verifySetupCode('nope')).rejects.toMatchObject({ field: 'setupCode' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/setup/verify-code', expect.objectContaining({
+      body: JSON.stringify({ setupCode: 'nope' }),
     }));
-    await expect(submitSetup({ setupCode: 'c' })).rejects.toThrow(
-      'Invalid setup data: Password must be at least 8 characters',
-    );
   });
 });

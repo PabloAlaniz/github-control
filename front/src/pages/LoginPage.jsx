@@ -8,7 +8,10 @@ import { login, isAuthenticated } from '../lib/auth';
 
 export function LoginPage() {
     const navigate = useNavigate();
-    const from = useLocation().state?.from || '/';
+    const location = useLocation();
+    const from = location.state?.from || '/';
+    /** A message from the page that sent us here, e.g. the end of setup. */
+    const notice = location.state?.notice;
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
@@ -42,8 +45,11 @@ export function LoginPage() {
                 </CardHeader>
                 <CardContent>
                     <form onSubmit={handleSubmit} className="space-y-4">
+                        {notice && !error && (
+                            <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">{notice}</p>
+                        )}
                         {error && (
-                            <div className="bg-red-50 text-red-600 text-sm p-3 rounded-lg border border-red-200">
+                            <div role="alert" className="bg-red-50 text-red-600 text-sm p-3 rounded-lg border border-red-200">
                                 {error}
                             </div>
                         )}

@@ -9,7 +9,7 @@ Settings that describe what you expect of your repos (the baseline, health weigh
 | `STORAGE_DRIVER` | `sqlite`, `json`, `csv` or `postgres` | `json` (`postgres` if `DATABASE_URL` is set) |
 | `STORAGE_PATH` | SQLite file, or directory for JSON/CSV | inside `DATA_DIR` |
 | `DATABASE_URL` | PostgreSQL connection string | |
-| `GITHUB_TOKEN` | Personal access token (`repo` scope) | asked by the wizard |
+| `GITHUB_TOKEN` | Classic personal access token with the `repo`, `read:org` and `workflow` scopes (see [GitHub token](#github-token)) | asked by the wizard |
 | `GITHUB_ORGS` | Comma-separated organizations to add to the sync. Only needed for organizations you are not a member of: yours are synced already | none |
 | `GITHUB_EXCLUDED_OWNERS` | Comma-separated accounts (users or organizations) whose repos are left out of the sync | none |
 | `AUTH_USERNAME`, `AUTH_PASSWORD` | Sign-in credentials | asked by the wizard (stored hashed) |
@@ -28,8 +28,23 @@ Settings that describe what you expect of your repos (the baseline, health weigh
 | `CI_COVERAGE_TOKEN` | Token CI uses to report coverage | off |
 | `DATA_DIR`, `PORT`, `HOST` | Where data lives and where to listen | `./data`, `13337`, `0.0.0.0` |
 | `TRUST_PROXY` | `true` to take the client address from `X-Forwarded-For` | off |
+| `PUBLIC_URL` | Address people open the app at, used for the setup link printed in the log | `http://localhost:<PORT>` |
 | `DISABLE_AUTH` | `true` turns sign-in off. Local use only. | off |
 
 The GitHub token, the accounts to sync, the sync interval, the webhook secret, badges, the status page, the repo settings baseline and your password can also be changed later from the **Settings** page (settings given as environment variables appear there as locked).
 
 See [`.env.example`](https://github.com/PabloAlaniz/github-control/blob/main/.env.example).
+
+## GitHub token
+
+Use a classic personal access token. [This link](https://github.com/settings/tokens/new?scopes=repo,read:org,workflow&description=github-control) opens GitHub's form with the scopes already ticked:
+
+| Scope | Why |
+|---|---|
+| `repo` | Read your repositories, including private ones, and act on them from the dashboard (reviews, comments) |
+| `read:org` | List your organizations even when your membership in them is private |
+| `workflow` | Add the coverage report workflow to a repo. Leave it out if you do not use coverage reports |
+
+Give the token an expiration date and replace it from the **Settings** page before it runs out. To revoke it, delete it under GitHub's *Settings → Developer settings → Personal access tokens*.
+
+A fine-grained token also works, but each one covers a single account (you or one organization), so only that account's repos are synced.

@@ -13,6 +13,7 @@ import { BASELINE_SETTINGS, baselineValues, isBaselineKey } from '../domain/repo
 import { parsePolicyDocument, resolvePolicy } from '../domain/policy';
 import { constantTimeEqual, hashPassword, verifyPassword } from '../lib/password';
 import { saveConfigFile, type ConfigValues } from './config-store';
+import type { TokenInfo } from '../lib/github/token-info';
 
 const DEFAULT_SYNC_INTERVAL_HOURS = 24;
 
@@ -41,7 +42,7 @@ export interface SettingsDeps {
   dataDir: string;
   /** The live configuration; updated in place. */
   config: AppConfig;
-  verifyGithubToken: (token: string) => Promise<string>;
+  verifyGithubToken: (token: string) => Promise<TokenInfo>;
 }
 
 export function createSettingsStore({ env, dataDir, config, verifyGithubToken }: SettingsDeps): SettingsStore {
@@ -53,10 +54,18 @@ export function createSettingsStore({ env, dataDir, config, verifyGithubToken }:
     policySetsBaseline() && !lockedByEnv.includes('repoBaseline') ? [...lockedByEnv, 'repoBaseline'] : lockedByEnv
   );
 
+  /** The last token checked here, so Settings can show its scopes and expiry. */
+  let checkedToken: TokenInfo | null = null;
+
   const read = (): SettingsView => ({
     storageDriver: config.STORAGE_DRIVER ?? 'postgres',
     username: config.AUTH_USERNAME ?? null,
     githubTokenSet: !!config.GITHUB_TOKEN,
+    ...(checkedToken && {
+      githubToken: {
+        missingScopes: checkedToken.missingScopes, expiresAt: checkedToken.expiresAt, kind: checkedToken.kind,
+      },
+    }),
     githubOrgs: configuredOrgs(config),
     githubExcludedOwners: excludedOwners(config),
     syncIntervalHours: Number(config.SYNC_INTERVAL_HOURS ?? DEFAULT_SYNC_INTERVAL_HOURS),
@@ -82,7 +91,7 @@ export function createSettingsStore({ env, dataDir, config, verifyGithubToken }:
 
       if (patch.githubToken !== undefined) {
         try {
-          await verifyGithubToken(patch.githubToken);
+          checkedToken = await verifyGithubToken(patch.githubToken);
         } catch (error: any) {
           throw new SettingsError(`GitHub rejected the token: ${error.message}`);
         }

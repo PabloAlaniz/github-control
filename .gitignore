@@ -48,3 +48,9 @@ _legacy/
 # Docs site (VitePress)
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+
+# Impeccable: review captures and detector cache are local
+.impeccable/review/
+.impeccable/hook.cache.json
+front/.impeccable/review/
+front/.impeccable/hook.cache.json

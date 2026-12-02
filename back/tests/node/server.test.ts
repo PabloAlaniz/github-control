@@ -35,7 +35,10 @@ function start(dataDir: string, env: Record<string, string> = {}, staticDir?: st
   const logs: string[] = [];
   const verifyGithubToken = vi.fn(async (token: string) => {
     if (token === 'bad') throw new Error('invalid or expired token');
-    return 'octocat';
+    return {
+      login: 'octocat', kind: 'classic' as const, scopes: ['repo'],
+      missingScopes: ['read:org', 'workflow'], expiresAt: '2027-03-12T10:00:00.000Z',
+    };
   });
   const listGithubOwners = vi.fn(async () => [
     { login: 'octocat', type: 'User' as const, repos: 3 },
@@ -61,6 +64,7 @@ describe('node server: first-run setup', () => {
     const { app, setupCode, logs } = start(tempDir());
 
     expect(setupCode).toBeTruthy();
+    expect(logs.join('\n')).toContain(`http://localhost:13337/setup?code=${setupCode}`);
     expect(logs.join('\n')).toMatch(/Setup required \(missing: GITHUB_TOKEN, AUTH_USERNAME, AUTH_PASSWORD\)/);
 
     const status = await (await app.request('/api/setup/status')).json();
@@ -80,14 +84,18 @@ describe('node server: first-run setup', () => {
     const dataDir = tempDir();
     const { post, setupCode } = start(dataDir);
 
-    expect((await post('/api/setup', answers('nope'))).status).toBe(403);
-    expect((await post('/api/setup', answers(setupCode, { admin: { username: 'admin', password: 'short' } }))).status).toBe(400);
+    const wrongCode = await post('/api/setup', answers('nope'));
+    expect(wrongCode.status).toBe(403);
+    expect(await wrongCode.json()).toMatchObject({ field: 'setupCode' });
+    const shortPassword = await post('/api/setup', answers(setupCode, { admin: { username: 'admin', password: 'short' } }));
+    expect(shortPassword.status).toBe(400);
+    expect(await shortPassword.json()).toMatchObject({ field: 'password', error: 'Password must be at least 8 characters' });
     expect((await post('/api/setup', { setupCode })).status).toBe(400);
     expect((await post('/api/setup', answers(setupCode, { github: { token: 'x', orgs: ['bad org!'] } }))).status).toBe(400);
 
     const rejected = await post('/api/setup', answers(setupCode, { github: { token: 'bad' } }));
     expect(rejected.status).toBe(400);
-    expect((await rejected.json()).error).toMatch(/GitHub rejected the token/);
+    expect(await rejected.json()).toMatchObject({ field: 'token', error: expect.stringMatching(/GitHub rejected the token/) });
 
     expect(loadConfigFile(dataDir)).toEqual({});
   });
@@ -107,8 +115,42 @@ describe('node server: first-run setup', () => {
     expect(await res.json()).toEqual({
       login: 'octocat',
       owners: [{ login: 'octocat', type: 'User', repos: 3 }, { login: 'acme', type: 'Organization', repos: 1 }],
+      token: {
+        kind: 'classic', scopes: ['repo'], missingScopes: ['read:org', 'workflow'], expiresAt: '2027-03-12T10:00:00.000Z',
+      },
     });
     expect(listGithubOwners).toHaveBeenCalledWith('ghp_good', 'octocat');
+  });
+
+  it('checks the setup code on its own', async () => {
+    const { post, setupCode } = start(tempDir());
+    expect((await post('/api/setup/verify-code', {})).status).toBe(400);
+    expect((await post('/api/setup/verify-code', { setupCode: 'wrong' })).status).toBe(403);
+    const ok = await post('/api/setup/verify-code', { setupCode });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ ok: true });
+  });
+
+  it('slows down whoever keeps guessing the setup code', async () => {
+    const { post, setupCode } = start(tempDir());
+    const fromA = { 'x-forwarded-for': 'ignored' }; // the client cannot pick its own identity
+    for (let i = 0; i < 10; i++) {
+      expect((await post('/api/setup/verify-code', { setupCode: `guess-${i}` }, fromA)).status).toBe(403);
+    }
+    const blocked = await post('/api/setup/verify-code', { setupCode }, fromA);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0);
+    // The block also covers the endpoints that complete setup.
+    expect((await post('/api/setup', answers(setupCode))).status).toBe(429);
+  });
+
+  it('limits how often a token can be checked against GitHub', async () => {
+    const { post, setupCode, verifyGithubToken } = start(tempDir());
+    for (let i = 0; i < 30; i++) {
+      expect((await post('/api/setup/github/owners', { setupCode, token: 'ghp_good' })).status).toBe(200);
+    }
+    expect((await post('/api/setup/github/owners', { setupCode, token: 'ghp_good' })).status).toBe(429);
+    expect(verifyGithubToken).toHaveBeenCalledTimes(30);
   });
 
   it('stores the accounts left out during setup', async () => {

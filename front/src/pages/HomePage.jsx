@@ -14,6 +14,7 @@ import { HomeHeader } from '../components/molecules/HomeHeader';
 import { SavedViews } from '../components/molecules/SavedViews';
 import { CommandPalette } from '../components/organisms/CommandPalette';
 import { ErrorState } from '../components/molecules/ErrorState';
+import { FirstSync } from '../components/molecules/FirstSync';
 import { LayoutGrid, FlaskConical, FileText, Server } from 'lucide-react';
 
 import { useGithubData } from '../hooks';
@@ -46,9 +47,12 @@ export function HomePage() {
     const navigate = useNavigate();
     const [activeTab, setActiveTab] = useState(() => readViewStateFromUrl().tab);
 
+    // Arriving from the setup wizard: the first sync is the news. Read once; the view state rewrites the query.
+    const [welcome] = useState(() => new URLSearchParams(window.location.search).has('welcome'));
+
     const {
         repos, groups, cacheInfo,
-        refreshing, error: reposError,
+        loading: reposLoading, refreshing, error: reposError,
         refreshData, fetchAll,
         createGroup, deleteGroup, addRepoToGroup, removeRepoFromGroup,
         updateRepoNotes,
@@ -129,6 +133,8 @@ export function HomePage() {
     }, [activeTab, servicesFetched, fetchServices]);
 
     const isRepoTab = activeTab === 'default' || activeTab === 'testing';
+    /** A fresh instance: nothing synced yet, so filters have nothing to explain. */
+    const noReposYet = isRepoTab && !reposLoading && !reposError && repos.length === 0;
     const error = isRepoTab ? reposError : servicesError;
     if (error) {
         return <ErrorState variant="page" message={error} onRetry={isRepoTab ? fetchAll : fetchServices} />;
@@ -191,7 +197,8 @@ export function HomePage() {
                     </div>
                 }
             >
-                {activeTab === 'default' && (
+                {noReposYet && <FirstSync sync={sync} welcome={welcome} onOpenSettings={() => navigate('/settings')} />}
+                {activeTab === 'default' && !noReposYet && (
                     <HealthTable
                         repos={filteredRepos}
                         groups={groups}
@@ -203,7 +210,7 @@ export function HomePage() {
                         onUpdateNotes={updateRepoNotes}
                     />
                 )}
-                {activeTab === 'testing' && (
+                {activeTab === 'testing' && !noReposYet && (
                     <TestingTable
                         repos={filteredRepos}
                         groups={groups}

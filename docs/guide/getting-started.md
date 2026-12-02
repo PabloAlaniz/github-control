@@ -42,15 +42,18 @@ docker compose up -d
 docker logs github-control      # prints the one-time setup code
 ```
 
-Open http://localhost:13337, enter the setup code and follow the wizard:
+The log prints the setup code and a link that fills it in, such as `http://localhost:13337/setup?code=…`. Open that link (or open http://localhost:13337 and type the code) and follow the wizard:
 
 ![Setup wizard](../images/setup-wizard.png)
 
-1. **Where to keep your data**: a SQLite database (recommended), JSON files or CSV files.
-2. **GitHub access**: a personal access token with the `repo` scope. Every account the token can see is synced: yours, the repos you collaborate on and your organizations'. *Check token* lists those accounts, so you can untick the ones to leave out.
-3. **Your account**: the username and password you will sign in with.
+1. **Verify the server**: the setup code proves you run this server. A restart prints a new one. After 10 wrong codes from the same address, the wizard makes you wait 15 minutes.
+2. **Connect GitHub**: a classic personal access token with the `repo`, `read:org` and `workflow` scopes. The wizard's *Create a token on GitHub* link opens [GitHub's form](https://github.com/settings/tokens/new?scopes=repo,read:org,workflow&description=github-control) with them already ticked; give the token an expiration date. *Check token* shows who the token belongs to, which of those scopes it lacks and what that costs, and when it expires. It also lists every account the token can see (yours, the repos you collaborate on and your organizations'), so you can uncheck the ones to leave out. A token without `repo` is refused.
+3. **Create your account**: the username and password you will sign in with.
+4. **Review and finish**: check the answers, and change where data is kept if you want to: a SQLite database (recommended), JSON files or CSV files.
 
-When the wizard finishes, the first sync starts on its own. Configuration and data live in the `/data` volume.
+Steps you already answered with environment variables are shown as done and skipped. The wizard remembers how far you got if you reload the tab, but never the token or the password.
+
+When the wizard finishes, the first sync starts on its own and the dashboard shows its progress. Configuration and data live in the `/data` volume.
 
 ### Node (no Docker)
 

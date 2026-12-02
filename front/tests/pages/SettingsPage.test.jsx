@@ -44,7 +44,10 @@ describe('SettingsPage', () => {
         expect(screen.getByText('Organization · 1 repo')).toBeInTheDocument();
         expect(screen.getByLabelText('Hours between automatic syncs')).toHaveValue(24);
         expect(screen.getByLabelText(/Serve public SVG badges/)).not.toBeChecked();
-        expect(screen.getByText('A token is set. Leave blank to keep it.')).toBeInTheDocument();
+        expect(screen.getByText(/A token is set\. Leave blank to keep it\./)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /Create a new token on GitHub/ })).toHaveAttribute(
+            'href', 'https://github.com/settings/tokens/new?scopes=repo,read:org,workflow&description=github-control',
+        );
         expect(screen.getByText(/Signed in as admin · storage: sqlite/)).toBeInTheDocument();
     });
 

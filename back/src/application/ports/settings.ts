@@ -16,6 +16,11 @@ export interface SettingsView {
   storageDriver: string;
   username: string | null;
   githubTokenSet: boolean;
+  /**
+   * What GitHub said about the token the last time it was checked in this
+   * process (a new token saved in Settings). Absent until then.
+   */
+  githubToken?: { missingScopes: string[]; expiresAt: string | null; kind: string };
   githubOrgs: string[];
   /** Accounts whose repos are left out of the sync. */
   githubExcludedOwners: string[];

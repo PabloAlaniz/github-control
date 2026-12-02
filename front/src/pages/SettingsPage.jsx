@@ -7,6 +7,26 @@ import { Button } from '../components/atoms/Button';
 import { Text } from '../components/atoms/Text';
 import { OwnerPicker } from '../components/molecules/OwnerPicker';
 import { apiFetch } from '../lib/api';
+import { MISSING_SCOPE_EFFECTS, NEW_GITHUB_TOKEN_URL, formatExpiry } from '../lib/github-token';
+
+/** What GitHub said about the token just saved: missing scopes and when it expires. */
+function TokenNotes({ info }) {
+    if (!info) return null;
+    const expiry = formatExpiry(info.expiresAt);
+    return (
+        <ul role="status" className="space-y-1 text-xs text-gray-700">
+            {info.missingScopes.map((scope) => (
+                <li key={scope} className="text-amber-800">
+                    The token lacks <span className="font-mono">{scope}</span>. {MISSING_SCOPE_EFFECTS[scope]}
+                </li>
+            ))}
+            {info.kind === 'fine-grained' && (
+                <li className="text-amber-800">This is a fine-grained token: it reaches the repositories of one account only.</li>
+            )}
+            <li>{expiry ? `The token expires on ${expiry}.` : 'The token does not expire.'}</li>
+        </ul>
+    );
+}
 
 const LOCKED_NOTE = 'Set by an environment variable on the server.';
 
@@ -200,7 +220,17 @@ export function SettingsPage() {
                                 <Section title="GitHub access">
                                     <Field
                                         id="settings-token" label="Personal access token" locked={isLocked('githubToken')}
-                                        hint={settings.githubTokenSet ? 'A token is set. Leave blank to keep it.' : 'No token set.'}
+                                        hint={(
+                                            <>
+                                                {settings.githubTokenSet ? 'A token is set. Leave blank to keep it.' : 'No token set.'}{' '}
+                                                <a
+                                                    href={NEW_GITHUB_TOKEN_URL} target="_blank" rel="noopener noreferrer"
+                                                    className="font-medium text-blue-600 hover:underline"
+                                                >
+                                                    Create a new token on GitHub ↗
+                                                </a>
+                                            </>
+                                        )}
                                     >
                                         <Input
                                             id="settings-token" type="password" value={token} autoComplete="off"
@@ -208,6 +238,7 @@ export function SettingsPage() {
                                             onChange={(e) => setToken(e.target.value)}
                                         />
                                     </Field>
+                                    <TokenNotes info={settings.githubToken} />
                                     <div className="space-y-2">
                                         <p className="text-sm font-medium text-gray-700">Accounts to sync</p>
                                         {accountsError && <p role="alert" className="text-xs text-red-600">{accountsError}</p>}

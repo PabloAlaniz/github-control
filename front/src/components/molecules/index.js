@@ -13,3 +13,4 @@ export * from './HealthScoreBadge';
 export * from './BackupMenu';
 export * from './RepoNotes';
 export * from './OwnerPicker';
+export * from './FirstSync';

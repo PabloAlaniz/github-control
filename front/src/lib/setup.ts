@@ -1,4 +1,31 @@
+import type { TokenReport } from './github-token';
+
 const API_BASE = import.meta.env.VITE_API_URL || '';
+
+/** Which wizard field a server error is about, when the server says. */
+export type SetupField = 'setupCode' | 'storage' | 'token' | 'username' | 'password';
+
+export class SetupError extends Error {
+  constructor(message: string, readonly field?: SetupField, readonly status?: number) {
+    super(message);
+  }
+}
+
+async function post<T>(path: string, body: unknown, fallback: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new SetupError('Could not reach the server. Is it still running?');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new SetupError(data.error || fallback, data.field, res.status);
+  return data;
+}
 
 export interface SetupStatus {
   configured: boolean;
@@ -34,18 +61,13 @@ export async function fetchSetupStatus(): Promise<SetupStatus> {
   }
 }
 
-export async function submitSetup(answers: SetupAnswers): Promise<{ githubLogin: string | null }> {
-  const res = await fetch(`${API_BASE}/api/setup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(answers),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const fieldErrors = Object.values(body.details?.fieldErrors ?? {}).flat();
-    throw new Error([body.error, ...fieldErrors].filter(Boolean).join(': ') || 'Setup failed');
-  }
-  return body;
+export function submitSetup(answers: SetupAnswers): Promise<{ githubLogin: string | null }> {
+  return post('/api/setup', answers, 'Setup failed');
+}
+
+/** Confirms the setup code before the wizard asks for anything else. */
+export function verifySetupCode(setupCode: string): Promise<{ ok: true }> {
+  return post('/api/setup/verify-code', { setupCode }, 'Could not check the setup code');
 }
 
 export interface RepoOwner {
@@ -54,14 +76,14 @@ export interface RepoOwner {
   repos: number;
 }
 
-/** The accounts a token can see repos of, to choose which ones to sync. */
-export async function fetchSetupOwners(setupCode: string, token: string): Promise<{ login: string; owners: RepoOwner[] }> {
-  const res = await fetch(`${API_BASE}/api/setup/github/owners`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ setupCode, token }),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || 'Could not list the accounts');
-  return body;
+export interface TokenCheck {
+  login: string;
+  owners: RepoOwner[];
+  /** Absent from older servers. */
+  token?: TokenReport;
+}
+
+/** The accounts a token can see repos of, to choose which ones to sync, and what the token allows. */
+export function fetchSetupOwners(setupCode: string, token: string): Promise<TokenCheck> {
+  return post('/api/setup/github/owners', { setupCode, token }, 'Could not list the accounts');
 }
