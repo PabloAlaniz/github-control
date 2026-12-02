@@ -21,7 +21,7 @@ vi.mock('@octokit/rest', () => ({
 }));
 
 // Import after mocking
-import { checkRepoHealth, calculateDocsQuality, getRepoReadme, detectAllTestingMetadata } from '@back/lib/github';
+import { checkRepoHealth, calculateDocsQuality, analyzeReadmeSections, getRepoReadme, detectAllTestingMetadata } from '@back/lib/github';
 
 // Helper to set up repos.get and git.getTree mocks
 function mockTree(paths: string[], language = 'JavaScript') {
@@ -278,33 +278,86 @@ describe('detectAllTestingMetadata', () => {
   });
 });
 
+describe('analyzeReadmeSections', () => {
+  const full = [
+    '# Project',
+    '[![CI](https://img.shields.io/badge/ci-passing-green)](https://ci)',
+    '',
+    'A tool that does one thing well.',
+    '',
+    '## Table of Contents',
+    '## Installation',
+    '## Usage',
+    '## Contributing',
+    '## License',
+  ].join('\n');
+
+  it('finds every graded section in a complete README', () => {
+    const r = analyzeReadmeSections(full, []);
+    expect(r.missing).toEqual(['docs']);
+    expect(r.present).toEqual(['description', 'install', 'usage', 'license', 'contributing', 'badges', 'toc']);
+  });
+
+  it('needs prose before the first second-level heading for a description', () => {
+    expect(analyzeReadmeSections('# Project\n![logo](logo.png)\n## Usage', []).missing).toContain('description');
+    expect(analyzeReadmeSections('# Project\n<p align="center">Fast CLI tool</p>\n## Usage', []).present).toContain('description');
+  });
+
+  it('accepts Spanish headings', () => {
+    const r = analyzeReadmeSections('# P\nUna herramienta.\n## Instalación\n## Cómo usar\n## Licencia\n## Índice', []);
+    expect(r.present).toEqual(expect.arrayContaining(['install', 'usage', 'license', 'toc']));
+  });
+
+  it('reads setext and HTML headings', () => {
+    const r = analyzeReadmeSections('Project\n=======\nText here.\n\nGetting started\n---------------\n<h2>Examples</h2>', []);
+    expect(r.present).toEqual(expect.arrayContaining(['description', 'install', 'usage']));
+  });
+
+  it('ignores headings inside code blocks', () => {
+    const r = analyzeReadmeSections('# P\nText here.\n```md\n## Installation\n## Usage\n```', []);
+    expect(r.missing).toEqual(expect.arrayContaining(['install', 'usage']));
+  });
+
+  it('counts LICENSE, CONTRIBUTING and docs/ files as sections', () => {
+    const r = analyzeReadmeSections('# P\nText here.', ['LICENSE', '.github/CONTRIBUTING.md', 'docs/a.md', 'docs/b.md']);
+    expect(r.present).toEqual(expect.arrayContaining(['license', 'contributing', 'docs']));
+  });
+
+  it('does not count a single docs/ file', () => {
+    expect(analyzeReadmeSections('# P\nText here.', ['docs/a.md']).missing).toContain('docs');
+  });
+});
+
 describe('calculateDocsQuality', () => {
+  const sections = (...present: string[]) => ({ present, missing: [] }) as any;
+
   it('returns missing when no README', () => {
-    expect(calculateDocsQuality(false, 0, 0)).toBe('missing');
+    expect(calculateDocsQuality(false, sections('description', 'install', 'usage', 'license'))).toBe('missing');
   });
 
-  it('returns needs_work when README has < 50 lines', () => {
-    expect(calculateDocsQuality(true, 30, 0)).toBe('needs_work');
+  it('returns excellent with every essential and two recommended sections', () => {
+    expect(calculateDocsQuality(true, sections('description', 'install', 'usage', 'license', 'badges', 'toc'))).toBe('excellent');
   });
 
-  it('returns good when README has 50-300 lines', () => {
-    expect(calculateDocsQuality(true, 100, 0)).toBe('good');
+  it('returns good with every essential but fewer than two recommended', () => {
+    expect(calculateDocsQuality(true, sections('description', 'install', 'usage', 'license', 'toc'))).toBe('good');
   });
 
-  it('returns excellent when README has > 300 lines', () => {
-    expect(calculateDocsQuality(true, 350, 0)).toBe('excellent');
+  it('returns good with three essentials', () => {
+    expect(calculateDocsQuality(true, sections('description', 'install', 'usage', 'badges', 'toc', 'docs'))).toBe('good');
   });
 
-  it('returns excellent when docs has >= 2 .md files', () => {
-    expect(calculateDocsQuality(true, 30, 2)).toBe('excellent');
+  it('returns needs_work with two essentials, however many recommended', () => {
+    expect(calculateDocsQuality(true, sections('description', 'install', 'contributing', 'docs', 'badges', 'toc'))).toBe('needs_work');
   });
 
-  it('returns good at exactly 50 lines', () => {
-    expect(calculateDocsQuality(true, 50, 0)).toBe('good');
+  it('does not grade by length: a long README without sections is needs_work', () => {
+    const long = Array.from({ length: 500 }, (_, i) => `line ${i}`).join('\n');
+    expect(calculateDocsQuality(true, analyzeReadmeSections(long, []))).toBe('needs_work');
   });
 
-  it('returns needs_work at 49 lines', () => {
-    expect(calculateDocsQuality(true, 49, 0)).toBe('needs_work');
+  it('does not grade by docs/ alone: an empty README with docs files is needs_work', () => {
+    expect(calculateDocsQuality(true, analyzeReadmeSections('', ['docs/a.md', 'docs/b.md']))).toBe('needs_work');
   });
 });
 

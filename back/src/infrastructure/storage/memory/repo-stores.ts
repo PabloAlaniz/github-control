@@ -390,6 +390,7 @@ export function createHealthStore(db: MemoryDb): HealthStore {
         has_gitignore: health.hasGitignore, readme_lines: health.readmeLines,
         stack, has_roadmap: health.hasRoadmap, last_health_check: now,
         docs_quality: docsQuality, docs_file_count: health.docsFileCount,
+        docs_missing: health.docsMissing ?? null,
         repo_size_kb: details.size ?? null, default_branch: details.default_branch,
         topics: details.topics ?? [],
         license_key: details.license?.key ?? null, license_name: details.license?.name ?? null,

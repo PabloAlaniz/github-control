@@ -9,12 +9,14 @@
  * on a new database every later migration finds its change already there.
  */
 import type { Dialect, SqlClient } from './client';
-import { baselineStatements, createIndexes, createTable } from './ddl';
+import { baselineStatements, columnDefinition, createIndexes, createTable } from './ddl';
+import type { CollectionName } from '../schema';
 
 interface Migration {
   version: number;
   name: string;
-  statements: (dialect: Dialect) => string[];
+  /** Given the client too, for changes that depend on what the database already has. */
+  statements: (dialect: Dialect, db: SqlClient) => string[] | Promise<string[]>;
 }
 
 export const MIGRATIONS: Migration[] = [
@@ -55,7 +57,28 @@ export const MIGRATIONS: Migration[] = [
       ...createIndexes('alerts'),
     ],
   },
+  {
+    version: 6,
+    name: 'docs_missing',
+    statements: async (dialect, db) => [
+      ...await addColumn(db, 'repos', 'docs_missing'),
+      ...await addColumn(db, 'repo_apps', 'docs_missing'),
+    ],
+  },
 ];
+
+async function columnExists(db: SqlClient, table: string, column: string): Promise<boolean> {
+  const sql = db.dialect.name === 'postgres'
+    ? `SELECT 1 AS found FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`
+    : `SELECT 1 AS found FROM pragma_table_info($1) WHERE name = $2`;
+  return (await db.query(sql, [table, column])).length > 0;
+}
+
+/** `ALTER TABLE ... ADD COLUMN` unless the column is there (the baseline of a new database has it). */
+async function addColumn(db: SqlClient, table: CollectionName, column: string): Promise<string[]> {
+  if (await columnExists(db, table, column)) return [];
+  return [`ALTER TABLE ${table} ADD COLUMN ${columnDefinition(table, column, db.dialect)}`];
+}
 
 const BOOKKEEPING = `
   CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -91,7 +114,7 @@ export async function migrate(db: SqlClient): Promise<number[]> {
   for (const migration of MIGRATIONS) {
     if (applied.has(migration.version)) continue;
     await db.batch([
-      ...migration.statements(db.dialect).map((sql) => ({ sql })),
+      ...(await migration.statements(db.dialect, db)).map((sql) => ({ sql })),
       record(migration),
     ]);
     ran.push(migration.version);

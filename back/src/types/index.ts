@@ -55,6 +55,7 @@ export interface AppHealthResult {
   loc: number;
   fileCount: number;
   docsQuality: DocsQuality;
+  docsMissing: string[];
 }
 
 export interface ActivityParams {

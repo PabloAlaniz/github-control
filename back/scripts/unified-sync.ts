@@ -282,6 +282,7 @@ async function updateRepoFromPipeline(
       has_unit_tests = $10, has_integration_tests = $11, has_e2e_tests = $12,
       has_lint_config = $13, has_type_checking = $14, has_security_scan = $15, has_perf_tests = $16,
       test_framework = $17, e2e_framework = $18, lint_tool = $19,
+      docs_missing = $21,
       last_health_check = NOW()
     WHERE full_name = $20`,
     [
@@ -305,6 +306,7 @@ async function updateRepoFromPipeline(
       result.e2eFramework,
       result.lintTool,
       fullName,
+      JSON.stringify(result.docsMissing ?? []),
     ],
   );
 }
@@ -396,14 +398,14 @@ async function upsertAppFromPipeline(
       has_ci, has_tests, has_readme, readme_lines, loc, file_count, docs_quality,
       has_unit_tests, has_integration_tests, has_e2e_tests,
       has_lint_config, has_type_checking, has_security_scan, has_perf_tests,
-      test_framework, e2e_framework, lint_tool,
+      test_framework, e2e_framework, lint_tool, docs_missing,
       last_health_check
     ) VALUES (
       $1, $2, $3, $4, $5, $6,
       $7, $8, $9, $10, $11, $12, $13,
       $14, $15, $16,
       $17, $18, $19, $20,
-      $21, $22, $23,
+      $21, $22, $23, $24,
       NOW()
     )
     ON CONFLICT (slug) DO UPDATE SET
@@ -426,6 +428,7 @@ async function upsertAppFromPipeline(
       test_framework = EXCLUDED.test_framework,
       e2e_framework = EXCLUDED.e2e_framework,
       lint_tool = EXCLUDED.lint_tool,
+      docs_missing = EXCLUDED.docs_missing,
       last_health_check = NOW()`,
     [
       repoFullName,
@@ -451,6 +454,7 @@ async function upsertAppFromPipeline(
       appResult.testFramework ?? null,
       appResult.e2eFramework ?? null,
       appResult.lintTool ?? null,
+      JSON.stringify(appResult.docsMissing ?? []),
     ],
   );
 }

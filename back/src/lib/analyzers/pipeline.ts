@@ -51,6 +51,7 @@ export async function runAppPipeline(
     paths: appPaths,
     language: null, // will be detected by stack analyzer
     cloneDir: input.cloneDir ? `${input.cloneDir}/${appPath}` : undefined,
+    readFile: input.readFile ? (path) => input.readFile!(`${appPath}/${path}`) : undefined,
   };
 
   return runPipeline(appInput);

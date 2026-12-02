@@ -8,7 +8,7 @@ export async function updateRepoHealth(
   fullName: string,
   health: {
     hasCi: boolean; hasTests: boolean; hasReadme: boolean; hasGitignore: boolean;
-    readmeLines: number; hasRoadmap: boolean; docsFileCount: number;
+    readmeLines: number; hasRoadmap: boolean; docsFileCount: number; docsMissing?: string[];
     hasUnitTests: boolean; hasIntegrationTests: boolean; hasE2eTests: boolean;
     hasLintConfig: boolean; hasTypeChecking: boolean; hasSecurityScan: boolean; hasPerfTests: boolean;
     testFramework: string | null; e2eFramework: string | null; lintTool: string | null;
@@ -43,7 +43,8 @@ export async function updateRepoHealth(
       test_framework = $32, e2e_framework = $33, lint_tool = $34,
       loc = $35, file_count = $36,
       last_deep_analysis = ${db.dialect.now}, deep_analysis_status = 'completed',
-      last_docs_check = ${db.dialect.now}
+      last_docs_check = ${db.dialect.now},
+      docs_missing = $38
     WHERE full_name = $37
   `, [
     health.hasCi, health.hasTests, health.hasReadme, health.hasGitignore,
@@ -61,7 +62,8 @@ export async function updateRepoHealth(
     health.hasLintConfig, health.hasTypeChecking, health.hasSecurityScan, health.hasPerfTests,
     health.testFramework, health.e2eFramework, health.lintTool,
     loc ?? null, fileCount ?? null,
-    fullName
+    fullName,
+    health.docsMissing ? JSON.stringify(health.docsMissing) : null,
   ]);
 }
 

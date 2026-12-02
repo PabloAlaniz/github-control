@@ -51,11 +51,134 @@ export function isExcludedPath(path: string): boolean {
 }
 
 // ── Docs quality ────────────────────────────────────
+//
+// Graded on the sections a README has, after Standard Readme
+// (https://github.com/RichardLitt/standard-readme): four essential sections
+// and four recommended ones. Length does not count.
 
-export function calculateDocsQuality(hasReadme: boolean, readmeLines: number, docsFileCount: number): DocsQuality {
+export const ESSENTIAL_SECTIONS = ['description', 'install', 'usage', 'license'] as const;
+export const RECOMMENDED_SECTIONS = ['contributing', 'docs', 'badges', 'toc'] as const;
+export type ReadmeSection = typeof ESSENTIAL_SECTIONS[number] | typeof RECOMMENDED_SECTIONS[number];
+
+export interface ReadmeSections {
+  present: ReadmeSection[];
+  missing: ReadmeSection[];
+}
+
+const HEADING_PATTERNS: Partial<Record<ReadmeSection, RegExp>> = {
+  install: /(?<!\p{L})(install(ation|ing)?|instalaci[oó]n|instalar|getting started|quick ?start|inicio r[aá]pido|empezar|empezando|primeros pasos|set ?up|requirements|requisitos|prerequisit(e|es|os))(?!\p{L})/iu,
+  usage: /(?<!\p{L})(usage|uso|examples?|ejemplos?|how to use|c[oó]mo usar|modo de uso|quick ?start|getting started|inicio r[aá]pido|try it|tutorial|commands|comandos|cli)(?!\p{L})/iu,
+  license: /(?<!\p{L})(licen[cs]e|licencia)(?!\p{L})/iu,
+  contributing: /(?<!\p{L})(contribut(ing|e|ion|ions)|contribuir|contribuciones|development|desarrollo)(?!\p{L})/iu,
+  docs: /(?<!\p{L})(documentation|documentaci[oó]n|docs|api|reference|referencia)(?!\p{L})/iu,
+  toc: /(?<!\p{L})(table of contents|contents|[ií]ndice|tabla de contenidos?)(?!\p{L})/iu,
+};
+
+const BADGE_PATTERN = /shields\.io|\/badge|badge\.svg|badgen\.net|\/badges?\//i;
+
+interface ParsedReadme {
+  headings: { level: number; text: string }[];
+  /** Lines before the first level-2-or-deeper heading, outside code blocks. */
+  intro: string[];
+}
+
+/**
+ * Drops HTML tags, keeping their text. Only used to match heading and prose
+ * text against patterns; the result is never rendered.
+ */
+function stripTags(text: string): string {
+  let out = '';
+  let inTag = false;
+  for (const ch of text) {
+    if (ch === '<') inTag = true;
+    else if (ch === '>' && inTag) inTag = false;
+    else if (!inTag) out += ch;
+  }
+  return out;
+}
+
+function parseReadme(content: string): ParsedReadme {
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  const headings: ParsedReadme['headings'] = [];
+  const intro: string[] = [];
+  let inFence = false;
+  let introDone = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s{0,3}(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+
+    let heading: { level: number; text: string } | null = null;
+    const atx = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    const next = lines[i + 1];
+    if (atx) {
+      heading = { level: atx[1].length, text: atx[2] };
+    } else if (line.trim() && next !== undefined && /^\s{0,3}(=+|-+)\s*$/.test(next) && !/^\s*[-*+]\s/.test(line)) {
+      heading = { level: next.trim().startsWith('=') ? 1 : 2, text: line.trim() };
+      i++;
+    } else {
+      const html = /^\s*<h([1-6])[^>]*>(.*?)<\/h\1>/i.exec(line);
+      if (html) heading = { level: Number(html[1]), text: stripTags(html[2]) };
+    }
+
+    if (heading) {
+      headings.push(heading);
+      if (heading.level >= 2) introDone = true;
+      continue;
+    }
+    if (!introDone) intro.push(line);
+  }
+  return { headings, intro };
+}
+
+/** A line of real prose: not blank, not only images/badges/links-to-images, not an HTML tag line. */
+function isProse(line: string): boolean {
+  const stripped = stripTags(line
+    .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, '') // linked images
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')) // images
+    .replace(/^\s*>\s?/, '')
+    .trim();
+  return /[\p{L}]{3,}/u.test(stripped) && !/^[-=*_\s|:]+$/.test(stripped);
+}
+
+/**
+ * Which of the graded sections a README has. `paths` are the repo's (or app's)
+ * file paths, relative to the README's directory: a LICENSE or CONTRIBUTING file,
+ * or two or more .md files under docs/, count as those sections.
+ */
+export function analyzeReadmeSections(content: string, paths: string[]): ReadmeSections {
+  const { headings, intro } = parseReadme(content);
+  const lower = paths.map(p => p.toLowerCase());
+  const hasHeading = (key: ReadmeSection) => {
+    const re = HEADING_PATTERNS[key];
+    return !!re && headings.some(h => re.test(h.text));
+  };
+
+  const found: Record<ReadmeSection, boolean> = {
+    description: intro.some(isProse),
+    install: hasHeading('install'),
+    usage: hasHeading('usage'),
+    license: hasHeading('license') || lower.some(p => /^licen[cs]e(\.|$)/.test(p)),
+    contributing: hasHeading('contributing') || lower.some(p => /^(\.github\/)?contributing(\.|$)/.test(p)),
+    docs: hasHeading('docs') || lower.filter(p => p.startsWith('docs/') && p.endsWith('.md')).length >= 2,
+    badges: content.split('\n').slice(0, 15).some(l => BADGE_PATTERN.test(l)),
+    toc: hasHeading('toc'),
+  };
+
+  const all = [...ESSENTIAL_SECTIONS, ...RECOMMENDED_SECTIONS];
+  return {
+    present: all.filter(k => found[k]),
+    missing: all.filter(k => !found[k]),
+  };
+}
+
+export function calculateDocsQuality(hasReadme: boolean, sections: ReadmeSections): DocsQuality {
   if (!hasReadme) return 'missing';
-  if (readmeLines > 300 || docsFileCount >= 2) return 'excellent';
-  if (readmeLines >= 50) return 'good';
+  const essentials = ESSENTIAL_SECTIONS.filter(k => sections.present.includes(k)).length;
+  const recommended = RECOMMENDED_SECTIONS.filter(k => sections.present.includes(k)).length;
+  if (essentials === ESSENTIAL_SECTIONS.length && recommended >= 2) return 'excellent';
+  if (essentials >= 3) return 'good';
   return 'needs_work';
 }
 

@@ -182,12 +182,32 @@ export async function getRepoDetails(env: AppConfig, owner: string, repo: string
  * @param repo - Repository name
  * @returns Object with README content (decoded from base64) and SHA, or null if not found
  */
+/** Decodes GitHub's base64 file content as UTF-8 (atob alone mangles non-ASCII). */
+export function decodeBase64Utf8(content: string): string {
+  const binary = atob(content.replace(/\s/g, ''));
+  return new TextDecoder().decode(Uint8Array.from(binary, ch => ch.charCodeAt(0)));
+}
+
+/** Reads one file's text through the contents API; null if missing or not a file. */
+export async function readRepoFile(
+  octokit: ReturnType<typeof getOctokit>, owner: string, repo: string, path: string, ref?: string,
+): Promise<string | null> {
+  try {
+    const { data } = await octokit.repos.getContent({ owner, repo, path, ...(ref ? { ref } : {}) });
+    if (Array.isArray(data) || !('content' in data) || !data.content) return null;
+    return decodeBase64Utf8(data.content);
+  } catch (e: any) {
+    if (e.status === 404) return null;
+    throw e;
+  }
+}
+
 export async function getRepoReadme(env: AppConfig, owner: string, repo: string) {
   const octokit = getOctokit(env);
   try {
     const { data } = await octokit.repos.getReadme({ owner, repo });
     if (!data.content) return null;
-    const content = atob(data.content);
+    const content = decodeBase64Utf8(data.content);
     return { content, sha: data.sha };
   } catch (e: any) {
     if (e.status === 404) return null;

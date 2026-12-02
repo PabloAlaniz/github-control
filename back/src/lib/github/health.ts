@@ -2,8 +2,8 @@ import type { AppConfig } from '../../config';
 import { Octokit } from '@octokit/rest';
 import { createTarDecoder } from 'modern-tar';
 import { getOctokit } from './client';
-import { getRepoReadme } from './repos';
-import { detectAllTestingMetadata, calculateDocsQuality, isCodeFile, isExcludedPath } from './detection';
+import { getRepoReadme, readRepoFile } from './repos';
+import { detectAllTestingMetadata, analyzeReadmeSections, calculateDocsQuality, isCodeFile, isExcludedPath } from './detection';
 
 // ── Code metrics (byte estimation) ─────────────────
 
@@ -238,10 +238,11 @@ export async function checkAppHealth(env: AppConfig, owner: string, repo: string
 
   let hasReadme = false;
   let readmeLines = 0;
+  let readmeContent = '';
   try {
-    const { data } = await octokit.repos.getContent({ owner, repo, path: `${appPath}/README.md` });
-    if ('content' in data && data.content) {
-      const content = atob(data.content);
+    const content = await readRepoFile(octokit, owner, repo, `${appPath}/README.md`);
+    if (content) {
+      readmeContent = content;
       readmeLines = content.split('\n').length;
       hasReadme = readmeLines > 0;
     }
@@ -282,12 +283,12 @@ export async function checkAppHealth(env: AppConfig, owner: string, repo: string
 
   let loc = 0;
   let fileCount = 0;
-  let appDocsCount = 0;
+  let appPaths: string[] = [];
   try {
     const tree = preloadedTree || await getRepoTree(env, owner, repo);
     const appFiles = tree.filter(f => f.path?.startsWith(`${appPath}/`));
     fileCount = appFiles.length;
-    appDocsCount = tree.filter(f => f.path?.startsWith(`${appPath}/docs/`) && f.path?.endsWith('.md')).length;
+    appPaths = appFiles.map(f => f.path!.slice(appPath.length + 1));
     const filesToCount = appFiles.slice(0, 200);
     const lineCounts = await Promise.all(
       filesToCount.map(f => countFileLines(env, owner, repo, f.path!))
@@ -295,8 +296,10 @@ export async function checkAppHealth(env: AppConfig, owner: string, repo: string
     loc = lineCounts.reduce((sum, count) => sum + count, 0);
   } catch { /* Tree fetch failed */ }
 
-  const docsQuality = calculateDocsQuality(hasReadme, readmeLines, appDocsCount);
-  return { hasReadme, readmeLines, hasCi, hasTests, stack, loc, fileCount, docsQuality };
+  const sections = analyzeReadmeSections(readmeContent, appPaths);
+  const docsQuality = calculateDocsQuality(hasReadme, sections);
+  const docsMissing = hasReadme ? sections.missing : [];
+  return { hasReadme, readmeLines, hasCi, hasTests, stack, loc, fileCount, docsQuality, docsMissing };
 }
 
 export async function countFileLines(env: AppConfig, owner: string, repo: string, path: string): Promise<number> {

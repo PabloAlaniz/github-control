@@ -108,7 +108,7 @@ export async function updateAppHealth(
   slug: string,
   health: {
     hasCi: boolean; hasTests: boolean; hasReadme: boolean; readmeLines: number;
-    loc: number; fileCount: number; stack: string | null; docsQuality: string;
+    loc: number; fileCount: number; stack: string | null; docsQuality: string; docsMissing?: string[];
   },
   testing?: {
     hasUnitTests: boolean; hasIntegrationTests: boolean; hasE2eTests: boolean;
@@ -116,6 +116,7 @@ export async function updateAppHealth(
     testFramework: string | null; e2eFramework: string | null; lintTool: string | null;
   }
 ): Promise<void> {
+  const docsMissingParam = health.docsMissing ? JSON.stringify(health.docsMissing) : null;
   if (testing) {
     await db.query(`
       UPDATE repo_apps SET
@@ -124,7 +125,8 @@ export async function updateAppHealth(
         docs_quality = $8, last_health_check = ${db.dialect.now},
         has_unit_tests = $9, has_integration_tests = $10, has_e2e_tests = $11,
         has_lint_config = $12, has_type_checking = $13, has_security_scan = $14, has_perf_tests = $15,
-        test_framework = $16, e2e_framework = $17, lint_tool = $18
+        test_framework = $16, e2e_framework = $17, lint_tool = $18,
+        docs_missing = $20
       WHERE slug = $19
     `, [
       health.hasCi, health.hasTests, health.hasReadme, health.readmeLines,
@@ -132,15 +134,16 @@ export async function updateAppHealth(
       testing.hasUnitTests, testing.hasIntegrationTests, testing.hasE2eTests,
       testing.hasLintConfig, testing.hasTypeChecking, testing.hasSecurityScan, testing.hasPerfTests,
       testing.testFramework, testing.e2eFramework, testing.lintTool,
-      slug
+      slug,
+      docsMissingParam,
     ]);
   }
   await db.query(`
     UPDATE repo_apps SET
       has_ci = $1, has_tests = $2, has_readme = $3, readme_lines = $4,
       loc = $5, file_count = $6, stack = COALESCE($7, stack),
-      docs_quality = $8, last_health_check = ${db.dialect.now}
+      docs_quality = $8, last_health_check = ${db.dialect.now}, docs_missing = $10
     WHERE slug = $9
   `, [health.hasCi, health.hasTests, health.hasReadme, health.readmeLines,
-    health.loc, health.fileCount, health.stack || null, health.docsQuality, slug]);
+    health.loc, health.fileCount, health.stack || null, health.docsQuality, slug, docsMissingParam]);
 }

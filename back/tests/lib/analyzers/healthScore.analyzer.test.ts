@@ -39,6 +39,12 @@ describe('healthScore analyzer', () => {
       expect(result.archived).toBe(false);
     });
 
+    it('names the missing README sections in the docs quality label', () => {
+      const r = computeHealthScore({ docsQuality: 'good', docsMissing: ['license', 'toc'] });
+      const c = r.breakdown.docs.checks.find(c => c.key === 'docsQuality')!;
+      expect(c.label).toBe('Docs quality: good (missing: license, toc)');
+    });
+
     it('a totally empty repo (all unknown) scores 0', () => {
       const result = computeHealthScore({});
       expect(result.score).toBe(0);
