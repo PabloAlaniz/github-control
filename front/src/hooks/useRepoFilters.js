@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { isStale } from '../lib/formatters';
 import { matchesGroupFilter } from '../lib/groupFilter';
+import { matchesHealthFilter, matchesPriorityFilter } from '../lib/repoFilters';
 import { readViewStateFromUrl } from '../lib/viewState';
 
 export function useRepoFilters(repos, initialState) {
@@ -39,15 +40,13 @@ export function useRepoFilters(repos, initialState) {
             if (!matchesGroupFilter(repoFilters.groups, repo.groups)) return false;
             if (repoFilters.staleOnly && !isStale(repo)) return false;
             return true;
-        })
-        .sort((a, b) => {
-            switch (repoFilters.sort) {
-                case 'updated': return new Date(b.pushedAt) - new Date(a.pushedAt);
-                case 'name': return a.name.localeCompare(b.name);
-                case 'stars': return b.stargazersCount - a.stargazersCount;
-                default: return 0;
-            }
         }), [baseRepos, repoFilters]);
+
+    // What the repo tables show: the sidebar filters plus Health and Priority.
+    const visibleRepos = useMemo(
+        () => filteredRepos.filter(r => matchesHealthFilter(r, healthFilter) && matchesPriorityFilter(r, priorityFilter)),
+        [filteredRepos, healthFilter, priorityFilter]
+    );
 
     const languages = useMemo(
         () => [...new Set(repos.map(r => r.language).filter(Boolean))].sort(),
@@ -69,6 +68,7 @@ export function useRepoFilters(repos, initialState) {
         applyFilters,
         baseRepos,
         filteredRepos,
+        visibleRepos,
         languages,
         uncheckedHealthCount,
     };

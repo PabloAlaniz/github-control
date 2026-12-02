@@ -15,6 +15,7 @@ import {
     SortHeader,
     avgCoverage,
 } from '../shared/tableHelpers';
+import { matchesHealthFilter, matchesPriorityFilter } from '../../../lib/repoFilters';
 
 export function TestingTable({ repos, groups = [], healthFilter = 'all', priorityFilter = 'all', onDataChange, onAddToGroup, onRemoveFromGroup }) {
     const [sortField, setSortField] = useState('priority');
@@ -35,31 +36,7 @@ export function TestingTable({ repos, groups = [], healthFilter = 'all', priorit
     const sortedRepos = useMemo(() => {
         let filtered = [...repos];
 
-        switch (healthFilter) {
-            case 'needs-tests':
-                filtered = filtered.filter(r => r.hasTests === false || r.hasTests === null);
-                break;
-            case 'needs-ci':
-                filtered = filtered.filter(r => r.hasCi === false || r.hasCi === null);
-                break;
-            case 'unchecked':
-                filtered = filtered.filter(r => r.hasCi === null && r.hasTests === null);
-                break;
-            case 'deleted':
-                filtered = filtered.filter(r => r.isDeleted === true);
-                break;
-            case 'paused':
-                filtered = filtered.filter(r => r.priority === 'paused');
-                break;
-        }
-
-        if (priorityFilter !== 'all') {
-            if (priorityFilter === 'none') {
-                filtered = filtered.filter(r => !r.priority);
-            } else {
-                filtered = filtered.filter(r => r.priority === priorityFilter);
-            }
-        }
+        filtered = filtered.filter(r => matchesHealthFilter(r, healthFilter) && matchesPriorityFilter(r, priorityFilter));
 
         filtered.sort((a, b) => {
             let aVal = a[sortField];

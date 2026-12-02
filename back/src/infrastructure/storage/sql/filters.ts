@@ -15,3 +15,18 @@ export function activeRepoConditions(
   if (!options.includePaused)   conditions.push(`(${t}priority != 'paused' OR ${t}priority IS NULL)`);
   return conditions;
 }
+
+/**
+ * `AND column IN ($n, ...)` for an optional list of values, numbering its
+ * placeholders from `firstIndex`. No list: no condition. Empty list: matches nothing.
+ */
+export function inListCondition(
+  column: string,
+  values: string[] | undefined,
+  firstIndex: number,
+): { sql: string; params: string[] } {
+  if (!values) return { sql: '', params: [] };
+  if (values.length === 0) return { sql: ' AND 1 = 0', params: [] };
+  const placeholders = values.map((_, i) => `$${firstIndex + i}`).join(', ');
+  return { sql: ` AND ${column} IN (${placeholders})`, params: values };
+}

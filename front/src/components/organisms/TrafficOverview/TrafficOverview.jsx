@@ -7,18 +7,25 @@ import { apiFetch } from '../../../lib/api';
 
 const TOP_REPOS = 10;
 
-/** Traffic across all repos for the selected period: totals and the most visited repos. */
-export function TrafficOverview({ days }) {
+/**
+ * Traffic for the selected period: totals and the most visited repos.
+ * `repos` limits it to those full names; absent means every repo.
+ */
+export function TrafficOverview({ days, repos: only }) {
     const [summary, setSummary] = useState(null);
 
     useEffect(() => {
         let active = true;
-        apiFetch(`/api/traffic/summary?days=${days}`)
+        apiFetch('/api/traffic/summary', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ days: Number(days), repos: only }),
+        })
             .then((res) => (res?.ok ? res.json() : null))
             .then((json) => { if (active) setSummary(json); })
             .catch(() => { if (active) setSummary(null); });
         return () => { active = false; };
-    }, [days]);
+    }, [days, only]);
 
     // Nothing recorded (or the request failed): the page is fine without this block.
     if (!summary || summary.repos.length === 0) return null;

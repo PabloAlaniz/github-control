@@ -1,5 +1,6 @@
 import type { TrafficDay, TrafficSource, TrafficSourceKind } from '../../../application/ports/storage';
 import type { SqlClient } from './client';
+import { inListCondition } from './filters';
 
 const COUNTS = ['views', 'views_unique', 'clones', 'clones_unique'] as const;
 const sums = COUNTS.map((column) => `CAST(COALESCE(SUM(${column}), 0) AS INTEGER) AS ${column}`).join(', ');
@@ -43,24 +44,26 @@ export async function getDaily(db: SqlClient, fullName: string, days: number) {
   `, [fullName]);
 }
 
-export async function getDailyTotals(db: SqlClient, days: number) {
+export async function getDailyTotals(db: SqlClient, days: number, repos?: string[]) {
+  const only = inListCondition('full_name', repos, 1);
   return db.query<TrafficDay>(`
     SELECT CAST(day AS TEXT) AS day, ${sums}
     FROM repo_traffic_daily
-    WHERE day >= ${db.dialect.daysAgoDate(days)}
+    WHERE day >= ${db.dialect.daysAgoDate(days)}${only.sql}
     GROUP BY day
     ORDER BY day
-  `);
+  `, only.params);
 }
 
-export async function getTotalsByRepo(db: SqlClient, days: number) {
+export async function getTotalsByRepo(db: SqlClient, days: number, repos?: string[]) {
+  const only = inListCondition('full_name', repos, 1);
   return db.query<Omit<TrafficDay, 'day'> & { full_name: string }>(`
     SELECT full_name, ${sums}
     FROM repo_traffic_daily
-    WHERE day >= ${db.dialect.daysAgoDate(days)}
+    WHERE day >= ${db.dialect.daysAgoDate(days)}${only.sql}
     GROUP BY full_name
     ORDER BY views DESC, full_name
-  `);
+  `, only.params);
 }
 
 export async function getSources(db: SqlClient, fullName: string, kind: TrafficSourceKind) {

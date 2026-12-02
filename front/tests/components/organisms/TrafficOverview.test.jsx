@@ -24,7 +24,15 @@ describe('TrafficOverview', () => {
         expect(screen.getByText('150 clones')).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'acme/web' })).toHaveAttribute('href', '/metrics/acme/web');
         expect(screen.getAllByRole('row')).toHaveLength(3);
-        expect(mockApiFetch).toHaveBeenCalledWith('/api/traffic/summary?days=30');
+        expect(mockApiFetch).toHaveBeenCalledWith('/api/traffic/summary', expect.objectContaining({ method: 'POST' }));
+        expect(JSON.parse(mockApiFetch.mock.calls[0][1].body)).toEqual({ days: 30 });
+    });
+
+    it('limits the summary to the given repos', async () => {
+        mockApiFetch.mockResolvedValue({ ok: true, json: async () => ({ days: 7, totals: { views: 0, views_unique: 0, clones: 0, clones_unique: 0 }, daily: [], repos: [] }) });
+        render(<MemoryRouter><TrafficOverview days="7" repos={['acme/web']} /></MemoryRouter>);
+        await waitFor(() => expect(mockApiFetch).toHaveBeenCalled());
+        expect(JSON.parse(mockApiFetch.mock.calls[0][1].body)).toEqual({ days: 7, repos: ['acme/web'] });
     });
 
     it('lists only the top ten and says so', async () => {

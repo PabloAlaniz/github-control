@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AppNav } from '@/components/organisms/AppNav';
@@ -9,7 +9,7 @@ import * as auth from '@/lib/auth';
 vi.mock('@/lib/api', () => ({ apiFetch: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ logout: vi.fn() }));
 
-const Where = () => <span data-testid="where">{useLocation().pathname}</span>;
+const Where = () => { const { pathname, search } = useLocation(); return <span data-testid="where">{pathname + search}</span>; };
 const renderAt = (path = '/') => render(
     <MemoryRouter initialEntries={[path]}>
         <AppNav />
@@ -44,6 +44,30 @@ describe('AppNav', () => {
         renderAt('/');
         fireEvent.click(within(rail()).getByRole('button', { name: 'Policy' }));
         expect(screen.getByTestId('where')).toHaveTextContent('/policy');
+    });
+
+    describe('repo filters', () => {
+        // The pages keep their filters in the real URL (history.replaceState), not in the router.
+        beforeEach(() => window.history.replaceState(null, '', '/?vis=public'));
+        afterEach(() => window.history.replaceState(null, '', '/'));
+
+        it('come along between Repos and Metrics', () => {
+            renderAt('/');
+            fireEvent.click(within(rail()).getByRole('button', { name: 'Metrics' }));
+            expect(screen.getByTestId('where')).toHaveTextContent('/metrics?vis=public');
+        });
+
+        it('stay behind on pages without them', () => {
+            renderAt('/');
+            fireEvent.click(within(rail()).getByRole('button', { name: 'Policy' }));
+            expect(screen.getByTestId('where')).toHaveTextContent(/^\/policy$/);
+        });
+
+        it('are not picked up from a page that has none', () => {
+            renderAt('/policy');
+            fireEvent.click(within(rail()).getByRole('button', { name: 'Metrics' }));
+            expect(screen.getByTestId('where')).toHaveTextContent(/^\/metrics$/);
+        });
     });
 
     it('shows how many alerts are open and keeps the count fresh', async () => {

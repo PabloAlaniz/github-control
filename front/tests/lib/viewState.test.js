@@ -52,7 +52,6 @@ describe('viewState', () => {
                     language: 'C++',
                     visibility: 'private',
                     groups: { include: ['api', 'ungrouped'], exclude: ['old'] },
-                    sort: 'stars',
                     hideArchived: false,
                     hidePaused: false,
                     staleOnly: true,
@@ -61,6 +60,11 @@ describe('viewState', () => {
                 priorityFilter: 'high',
             };
             expect(parseViewState(serializeViewState(state))).toEqual(state);
+        });
+
+        it('ignores a sort param left in old saved views', () => {
+            expect(parseViewState('sort=stars')).toEqual(DEFAULT_VIEW_STATE);
+            expect(normalizeViewQuery('sort=stars&q=api')).toBe('q=api');
         });
 
         it('falls back to defaults for unknown values', () => {
