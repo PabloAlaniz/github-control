@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gray-on-color",
+        "value": "*",
+        "files": [
+          "src/components/organisms/SetupWizard/SetupLayout.jsx"
+        ],
+        "createdAt": "2026-12-02T00:14:55.173Z",
+        "reason": "model triage: L9/L18 are exclusive cn() ternary branches (white on blue-600, gray-700 on gray-200, never mixed); L110 is ::selection gray-900 on blue-100, 14:1"
+      }
+    ]
+  }
+}

@@ -8,16 +8,21 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { constantTimeEqual, hashPassword, randomSecret } from '../lib/password';
+import { AttemptLimiter } from '../lib/rate-limit';
+import { CLIENT_IP_HEADER } from '../routes/auth';
 import type { ConfigValues } from './config-store';
 import type { RepoOwner } from '../lib/github/repos';
+import { inspectGithubToken, type TokenInfo } from '../lib/github/token-info';
+
+export { inspectGithubToken as verifyGithubToken };
 
 export interface SetupDeps {
   /** One-time code the operator reads from the server log. */
   setupCode: string;
   /** Settings the environment already provides; the wizard does not ask for these. */
   provided: ConfigValues;
-  /** Returns the GitHub login for a token, or throws when it is not usable. */
-  verifyGithubToken: (token: string) => Promise<string>;
+  /** Describes a token (login, scopes, expiry), or throws when it is not usable. */
+  verifyGithubToken: (token: string) => Promise<TokenInfo>;
   /** The accounts a token can see repos of. `viewer` is the token's own login. */
   listGithubOwners: (token: string, viewer: string) => Promise<RepoOwner[]>;
   /** Whether this Node version can open SQLite databases. */
@@ -52,9 +57,66 @@ const SetupSchema = z.object({
   }).optional(),
 });
 
+/** Which wizard field an error belongs to, so the UI can point at it. */
+type SetupField = 'setupCode' | 'storage' | 'token' | 'username' | 'password';
+
+const FIELD_BY_PATH: Record<string, SetupField> = {
+  setupCode: 'setupCode', storage: 'storage', github: 'token', admin: 'username',
+};
+
+/** The first validation problem, worded for a person and tied to its field. */
+function firstIssue(error: z.ZodError): { error: string; field?: SetupField } {
+  const issue = error.issues[0];
+  if (!issue) return { error: 'Some answers are missing' };
+  const [section, key] = issue.path.map(String);
+  const field = section === 'admin' && key === 'password' ? 'password' : FIELD_BY_PATH[section];
+  const generic = issue.code === 'invalid_type' || issue.message.startsWith('String must');
+  const messages: Partial<Record<SetupField, string>> = {
+    setupCode: 'Enter the setup code from the server log',
+    token: 'Enter a GitHub token',
+    username: 'Choose a username (up to 100 characters)',
+    password: 'Use a password of 8 to 200 characters',
+  };
+  return { error: (generic && field && messages[field]) || issue.message, field };
+}
+
+/** Wrong setup codes per client: 10 in 15 minutes, then it has to wait. */
+const CODE_FAILURES = 10;
+/** Token checks per client (each one calls GitHub): 30 in 15 minutes. */
+const TOKEN_CHECKS = 30;
+const WINDOW_MS = 15 * 60_000;
+
 export function createSetupApp(deps: SetupDeps) {
   const app = new Hono();
   const { provided } = deps;
+  const codeLimiter = new AttemptLimiter(CODE_FAILURES, WINDOW_MS);
+  const tokenLimiter = new AttemptLimiter(TOKEN_CHECKS, WINDOW_MS);
+
+  const clientOf = (c: { req: { header: (name: string) => string | undefined } }) =>
+    c.req.header(CLIENT_IP_HEADER) || 'unknown';
+
+  const tooMany = (c: any, seconds: number, what: string) => {
+    c.header('Retry-After', String(seconds));
+    const minutes = Math.ceil(seconds / 60);
+    return c.json({ error: `Too many ${what}. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.` }, 429);
+  };
+
+  /** Checks the setup code, counting the misses per client. Returns a response when it fails. */
+  const rejectCode = (c: any, code: string) => {
+    const client = clientOf(c);
+    const wait = codeLimiter.retryAfterSeconds(client);
+    if (wait > 0) return tooMany(c, wait, 'wrong setup codes');
+    if (constantTimeEqual(code, deps.setupCode)) return null;
+    codeLimiter.recordFailure(client);
+    return c.json({
+      error: 'That is not the current setup code. Check the server log: a restart prints a new one.',
+      field: 'setupCode',
+    }, 403);
+  };
+
+  const describeTokenFor = (info: TokenInfo) => ({
+    kind: info.kind, scopes: info.scopes, missingScopes: info.missingScopes, expiresAt: info.expiresAt,
+  });
   const storageOptions = deps.sqliteAvailable ? [SQLITE_OPTION, ...FILE_OPTIONS] : [...FILE_OPTIONS];
 
   /** What the wizard still has to ask for. */
@@ -70,6 +132,14 @@ export function createSetupApp(deps: SetupDeps) {
 
   app.get('/api/setup/status', (c) => c.json({ configured: false, needs, storageOptions }));
 
+  /** Lets the wizard confirm the code before asking for anything else. */
+  app.post('/api/setup/verify-code', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const code = typeof body?.setupCode === 'string' ? body.setupCode.trim() : '';
+    if (!code) return c.json({ error: 'Enter the setup code from the server log', field: 'setupCode' }, 400);
+    return rejectCode(c, code) ?? c.json({ ok: true });
+  });
+
   /**
    * The accounts a token can see repos of, so the wizard can offer which ones
    * to sync. Needs the setup code like every other write: it makes this server
@@ -77,28 +147,38 @@ export function createSetupApp(deps: SetupDeps) {
    */
   app.post('/api/setup/github/owners', async (c) => {
     const parsed = OwnersSchema.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: 'Enter the setup code and the token first' }, 400);
-    if (!constantTimeEqual(parsed.data.setupCode, deps.setupCode)) {
-      return c.json({ error: 'Invalid setup code. Check the server log for the current code.' }, 403);
+    if (!parsed.success) return c.json({ error: 'Enter the setup code and the token first', field: 'token' }, 400);
+    const codeRejected = rejectCode(c, parsed.data.setupCode);
+    if (codeRejected) return codeRejected;
+
+    const client = clientOf(c);
+    const wait = tokenLimiter.retryAfterSeconds(client);
+    if (wait > 0) return tooMany(c, wait, 'token checks');
+    tokenLimiter.recordFailure(client); // every check counts: each one calls GitHub
+
+    let info: TokenInfo;
+    try {
+      info = await deps.verifyGithubToken(parsed.data.token);
+    } catch (error: any) {
+      return c.json({ error: `GitHub rejected the token: ${error.message}`, field: 'token' }, 400);
     }
     try {
-      const login = await deps.verifyGithubToken(parsed.data.token);
-      return c.json({ login, owners: await deps.listGithubOwners(parsed.data.token, login) });
+      const owners = await deps.listGithubOwners(parsed.data.token, info.login);
+      return c.json({ login: info.login, owners, token: describeTokenFor(info) });
     } catch (error: any) {
-      return c.json({ error: `GitHub rejected the token: ${error.message}` }, 400);
+      return c.json({ error: `Could not list the repositories: ${error.message}`, field: 'token' }, 502);
     }
   });
 
   app.post('/api/setup', async (c) => {
     const parsed = SetupSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
-      return c.json({ error: 'Invalid setup data', details: parsed.error.flatten() }, 400);
+      return c.json({ ...firstIssue(parsed.error), details: parsed.error.flatten() }, 400);
     }
     const { setupCode, storage, github, admin } = parsed.data;
 
-    if (!constantTimeEqual(setupCode, deps.setupCode)) {
-      return c.json({ error: 'Invalid setup code. Check the server log for the current code.' }, 403);
-    }
+    const codeRejected = rejectCode(c, setupCode);
+    if (codeRejected) return codeRejected;
 
     const absent = (Object.keys(needs) as (keyof typeof needs)[])
       .filter((section) => needs[section] && !parsed.data[section]);
@@ -111,9 +191,9 @@ export function createSetupApp(deps: SetupDeps) {
 
     if (needs.github && github) {
       try {
-        githubLogin = await deps.verifyGithubToken(github.token);
+        githubLogin = (await deps.verifyGithubToken(github.token)).login;
       } catch (error: any) {
-        return c.json({ error: `GitHub rejected the token: ${error.message}` }, 400);
+        return c.json({ error: `GitHub rejected the token: ${error.message}`, field: 'token' }, 400);
       }
       values.GITHUB_TOKEN = github.token;
       if (github.orgs.length > 0) values.GITHUB_ORGS = github.orgs.join(',');
@@ -121,7 +201,7 @@ export function createSetupApp(deps: SetupDeps) {
     }
     if (needs.storage && storage) {
       if (!storageOptions.some((option) => option.id === storage.driver)) {
-        return c.json({ error: `Storage "${storage.driver}" is not available on this server` }, 400);
+        return c.json({ error: `Storage "${storage.driver}" is not available on this server`, field: 'storage' }, 400);
       }
       values.STORAGE_DRIVER = storage.driver;
     }
@@ -139,18 +219,4 @@ export function createSetupApp(deps: SetupDeps) {
   app.all('/api/*', (c) => c.json({ error: 'Setup required', setupRequired: true }, 503));
 
   return app;
-}
-
-/** Asks GitHub who a token belongs to. */
-export async function verifyGithubToken(token: string): Promise<string> {
-  const res = await fetch('https://api.github.com/user', {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'github-control',
-    },
-  });
-  if (!res.ok) throw new Error(res.status === 401 ? 'invalid or expired token' : `HTTP ${res.status}`);
-  const user = (await res.json()) as { login: string };
-  return user.login;
 }

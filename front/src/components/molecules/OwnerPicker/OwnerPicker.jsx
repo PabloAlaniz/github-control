@@ -28,7 +28,7 @@ export function OwnerPicker({ owners, excluded, onChange, viewer, disabled = fal
             {owners.map((owner) => (
                 <li key={owner.login} className="flex items-center justify-between gap-3 px-3 py-2">
                     <Checkbox
-                        label={owner.login}
+                        label={<span className="font-mono">{owner.login}</span>}
                         checked={!isExcluded(owner.login)}
                         disabled={disabled}
                         onChange={() => toggle(owner.login)}

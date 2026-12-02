@@ -1,10 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+/* Inter, bundled with the app: no request leaves the server to load the font. */
+@import "@fontsource-variable/inter";
 @import "tailwindcss";
 @import "./dark.css";
 
 @theme {
-    --font-sans: 'Inter', system-ui, sans-serif;
-    --font-display: 'Inter', system-ui, sans-serif;
+    --font-sans: 'Inter Variable', 'Inter', system-ui, sans-serif;
+    --font-display: 'Inter Variable', 'Inter', system-ui, sans-serif;
 }
 
 :root {
@@ -13,7 +14,41 @@
 }
 
 body {
-    font-family: 'Inter', system-ui, sans-serif;
+    font-family: 'Inter Variable', 'Inter', system-ui, sans-serif;
     background-color: var(--color-gray-50);
     color: var(--color-gray-900);
+}
+/*
+ * Setup wizard: a step slides in once when it changes, and what a token check
+ * reveals settles in under it. Content is visible by default; motion only adds.
+ */
+@keyframes setup-in {
+    from { opacity: 0; transform: translateY(6px); }
+}
+
+@keyframes setup-fade {
+    from { opacity: 0; }
+}
+
+/* The token report is the one authored moment: its scope rows settle one after another. */
+@media (prefers-reduced-motion: no-preference) {
+    .setup-step { animation: setup-fade 200ms ease-out; }
+    .setup-reveal { animation: setup-in 360ms cubic-bezier(0.16, 1, 0.3, 1); }
+    .setup-scopes > li { animation: setup-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+    .setup-scopes > li:nth-child(2) { animation-delay: 70ms; }
+    .setup-scopes > li:nth-child(3) { animation-delay: 140ms; }
+    .setup-scopes > li:nth-child(4) { animation-delay: 210ms; }
+    .setup-scopes > li:nth-child(5) { animation-delay: 280ms; }
+}
+
+/* An indeterminate bar while the sync is still finding the repositories. */
+@keyframes first-sync-slide {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(300%); }
+}
+
+.first-sync-indeterminate { animation: first-sync-slide 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+    .first-sync-indeterminate { animation: none; width: 100%; opacity: 0.35; }
 }

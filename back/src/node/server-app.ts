@@ -17,6 +17,7 @@ import {
 } from './config-store';
 import { createSetupApp, verifyGithubToken } from './setup-app';
 import { listOwners, type RepoOwner } from '../lib/github/repos';
+import type { TokenInfo } from '../lib/github/token-info';
 import { createSettingsStore } from './settings';
 import { followPolicyFile } from './policy-file';
 import { demoConfig, demoMode, demoResetMinutes, loadDemoData, readDemoData, readDemoPolicy } from './demo';
@@ -45,7 +46,9 @@ export interface ServerOptions {
   dataDir: string;
   /** Built frontend (front/dist). Optional: the API works without it. */
   staticDir?: string;
-  verifyGithubToken?: (token: string) => Promise<string>;
+  verifyGithubToken?: (token: string) => Promise<TokenInfo>;
+  /** Where people open the app, for the setup link in the log. Defaults to localhost on PORT. */
+  publicUrl?: string;
   listGithubOwners?: (token: string, viewer: string) => Promise<RepoOwner[]>;
   /** Run full syncs on a schedule (and right after setup). Off unless asked for. */
   autoSync?: boolean;
@@ -161,6 +164,7 @@ function createConfiguredApp(options: ServerOptions, log: (message: string) => v
     });
     log(`Setup required (missing: ${missing.join(', ')}).`);
     log(`Open the app in a browser and enter this setup code: ${setupCode}`);
+    log(`Or open this link, which fills it in: ${setupLink(options, setupCode)}`);
   }
 
   if (options.autoSync) {
@@ -171,6 +175,13 @@ function createConfiguredApp(options: ServerOptions, log: (message: string) => v
   }
 
   return withFrontend(options, (request) => (config ? app.fetch(request, config) : setupApp!.fetch(request)));
+}
+
+/** The wizard's address with the code in it, so the operator does not have to copy it. */
+export function setupLink(options: Pick<ServerOptions, 'env' | 'publicUrl'>, setupCode: string): string {
+  const base = (options.publicUrl || options.env.PUBLIC_URL || `http://localhost:${options.env.PORT || 13337}`)
+    .replace(/\/+$/, '');
+  return `${base}/setup?code=${encodeURIComponent(setupCode)}`;
 }
 
 /** Routes `/api/*` to `api` and serves the built frontend for everything else. */
