@@ -21,6 +21,9 @@
  *         label: Coverage under 60%
  *         when: { coverage_below: 60 }
  *         priority: [high]
+ *   activity:                 # repo status by days since the last commit
+ *     active_days: 30         # under this: active
+ *     abandoned_days: 180     # from this on: abandoned (inactive in between)
  *   signals:
  *     openssf_scorecard: true
  *     known_vulnerabilities: true
@@ -82,6 +85,8 @@ export interface Policy {
   baseline: Record<string, boolean>;
   health: HealthPolicy;
   alerts: { staleDays: number; healthBelow: number; rules: AlertRule[] };
+  /** Days since the last commit that separate active, inactive and abandoned repos. */
+  activity: { activeDays: number; abandonedDays: number };
   signals: { scorecard: boolean; vulnerabilities: boolean };
 }
 
@@ -129,6 +134,10 @@ const DocumentSchema = z.object({
     stale_days: z.number().int().min(0).max(3650),
     health_below: z.number().int().min(0).max(100),
     rules: z.array(RuleSchema).max(30),
+  }).partial().strict().optional(),
+  activity: z.object({
+    active_days: z.number().int().min(1).max(3650),
+    abandoned_days: z.number().int().min(1).max(3650),
   }).partial().strict().optional(),
   signals: z.object({ openssf_scorecard: z.boolean(), known_vulnerabilities: z.boolean() }).partial().strict().optional(),
 }).strict();
@@ -179,7 +188,20 @@ export function parsePolicyDocument(text: string): ParsedPolicy {
       errors.push(`alerts.rules.${rule.id}: there is no check "${rule.when.check}" in health.checks`);
     }
   }
+  const activity = buildActivity(document?.activity);
+  if (activity.activeDays >= activity.abandonedDays) {
+    errors.push(`activity: active_days (${activity.activeDays}) must be less than abandoned_days (${activity.abandonedDays})`);
+  }
   return errors.length > 0 ? { document: null, errors } : { document, errors };
+}
+
+export const DEFAULT_ACTIVITY: Policy['activity'] = { activeDays: 30, abandonedDays: 180 };
+
+function buildActivity(activity: PolicyDocument['activity']): Policy['activity'] {
+  return {
+    activeDays: activity?.active_days ?? DEFAULT_ACTIVITY.activeDays,
+    abandonedDays: activity?.abandoned_days ?? DEFAULT_ACTIVITY.abandonedDays,
+  };
 }
 
 /** What the older single-purpose settings say, used for the sections a document leaves out. */
@@ -211,6 +233,7 @@ export function buildPolicy(document: PolicyDocument, legacy: LegacySettings = {
       healthBelow: document.alerts?.health_below ?? numberOr(legacy.ALERT_HEALTH_BELOW, 40, 100),
       rules: (document.alerts?.rules ?? []) as AlertRule[],
     },
+    activity: buildActivity(document.activity),
     signals: { scorecard: document.signals?.openssf_scorecard ?? false, vulnerabilities: document.signals?.known_vulnerabilities ?? false },
   };
 }
@@ -252,6 +275,7 @@ export function serializePolicy(policy: Policy): string {
       checks: policy.health.checks,
     },
     alerts: { stale_days: policy.alerts.staleDays, health_below: policy.alerts.healthBelow, rules: policy.alerts.rules },
+    activity: { active_days: policy.activity.activeDays, abandoned_days: policy.activity.abandonedDays },
     signals: { openssf_scorecard: policy.signals.scorecard, known_vulnerabilities: policy.signals.vulnerabilities },
   });
 }

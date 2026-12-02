@@ -45,6 +45,11 @@ alerts:
       label: Release overdue
       when: { unreleased_commits_over: 40 }
 
+# Status of a repo by days since its last commit: Active, Inactive, Abandoned.
+activity:
+  active_days: 30
+  abandoned_days: 180
+
 signals:
   openssf_scorecard: true
   known_vulnerabilities: true

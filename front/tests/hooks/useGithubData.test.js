@@ -9,7 +9,7 @@ describe('mapRepo', () => {
             is_private: false, is_archived: true, has_ci: true,
             has_tests: false, has_readme: true, test_coverage: 85,
             last_health_check: '2026-01-01',
-            is_deleted: false, default_branch: 'main',
+            is_deleted: false, default_branch: 'main', activity_status: 'inactive',
         };
         const mapped = mapRepo(apiRepo);
 
@@ -23,6 +23,7 @@ describe('mapRepo', () => {
         expect(mapped.lastHealthCheck).toBe('2026-01-01');
         expect(mapped.isDeleted).toBe(false);
         expect(mapped.defaultBranch).toBe('main');
+        expect(mapped.activityStatus).toBe('inactive');
     });
 
     it('preserves already camelCase fields', () => {

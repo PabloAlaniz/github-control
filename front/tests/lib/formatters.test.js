@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { formatTimeAgo, formatBytes, getLanguageColor, getActivityStatus, daysSinceLastCommit, isStale } from '@/lib/formatters';
+import { formatTimeAgo, formatBytes, getLanguageColor, daysSinceLastCommit, isStale } from '@/lib/formatters';
 
 describe('formatters', () => {
     describe('formatTimeAgo', () => {
@@ -58,22 +58,6 @@ describe('formatters', () => {
         });
     });
 
-    describe('getActivityStatus', () => {
-        it('returns abandoned if no date', () => {
-            expect(getActivityStatus({})).toBe('abandoned');
-        });
-
-        it('returns active for recent push', () => {
-            const recent = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
-            expect(getActivityStatus({ pushedAt: recent })).toBe('active');
-        });
-
-        it('returns inactive for older push', () => {
-            const old = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-            expect(getActivityStatus({ pushedAt: old })).toBe('inactive');
-        });
-    });
-
     describe('daysSinceLastCommit', () => {
         it('returns null when no commit data is available', () => {
             expect(daysSinceLastCommit({})).toBeNull();
@@ -100,24 +84,23 @@ describe('formatters', () => {
     });
 
     describe('isStale', () => {
+        const old = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
+
         it('returns false when no commit data', () => {
-            expect(isStale({})).toBe(false);
+            expect(isStale({ activityStatus: 'abandoned' })).toBe(false);
         });
 
-        it('returns false when commit is recent', () => {
-            const date = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
-            expect(isStale({ lastCommitAt: date })).toBe(false);
+        it('returns false for an active repo', () => {
+            expect(isStale({ lastCommitAt: old, activityStatus: 'active' })).toBe(false);
         });
 
-        it('returns true when commit is older than threshold', () => {
-            const date = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-            expect(isStale({ lastCommitAt: date })).toBe(true);
+        it('returns true for an inactive or abandoned repo', () => {
+            expect(isStale({ lastCommitAt: old, activityStatus: 'inactive' })).toBe(true);
+            expect(isStale({ lastCommitAt: old, activityStatus: 'abandoned' })).toBe(true);
         });
 
-        it('respects custom threshold', () => {
-            const date = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
-            expect(isStale({ lastCommitAt: date }, 7)).toBe(true);
-            expect(isStale({ lastCommitAt: date }, 15)).toBe(false);
+        it('returns false when the status is unknown', () => {
+            expect(isStale({ lastCommitAt: old })).toBe(false);
         });
     });
 });

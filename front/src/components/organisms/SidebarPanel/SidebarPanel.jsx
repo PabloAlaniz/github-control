@@ -100,7 +100,7 @@ function RepoFilters({ filters, onFilterChange, languages, healthFilter, onHealt
                     onChange={(e) => handleChange('hidePaused', e.target.checked)}
                 />
                 <Checkbox
-                    label="Only stale (>30d)"
+                    label="Only stale (not active)"
                     checked={filters.staleOnly}
                     onChange={(e) => handleChange('staleOnly', e.target.checked)}
                 />

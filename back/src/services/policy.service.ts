@@ -65,6 +65,8 @@ export function diffPolicies(current: Policy, next: Policy): Change[] {
   compare('alerts', alerts(current), alerts(next));
   const rulesById = (policy: Policy) => Object.fromEntries(policy.alerts.rules.map((rule) => [rule.id, rule]));
   compare('alerts.rules', rulesById(current), rulesById(next));
+  const activity = (policy: Policy) => ({ active_days: policy.activity.activeDays, abandoned_days: policy.activity.abandonedDays });
+  compare('activity', activity(current), activity(next));
   const signals = (policy: Policy) => ({ openssf_scorecard: policy.signals.scorecard, known_vulnerabilities: policy.signals.vulnerabilities });
   compare('signals', signals(current), signals(next));
   return changes;

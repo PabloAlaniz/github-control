@@ -6,6 +6,7 @@ import { computeHealthScore, repoRowToHealthInput } from '../lib/analyzers/healt
 import { getLatestWorkflowRun, deriveCiStatus } from '../lib/github/workflows';
 import { groupSignals } from '../services/signal.service';
 import { resolvePolicy } from '../domain/policy';
+import { activityStatus } from '../domain/repo-activity';
 
 export const reposRoutes = new Hono<HttpEnv>();
 
@@ -55,7 +56,9 @@ reposRoutes.get('/', async (c) => {
   // Enrich repos with the summary of their cached GitHub signals (standards, security, ...).
   const signalsByRepo = groupSignals(await c.var.storage.signals.listSignals(), { summary: true });
 
-  const healthPolicy = resolvePolicy(c.env).health;
+  const policy = resolvePolicy(c.env);
+  const healthPolicy = policy.health;
+  const now = Date.now();
   const enriched = (rows as any[]).map(r => {
     const signals = signalsByRepo.get(r.full_name) || {};
     const health = computeHealthScore(repoRowToHealthInput({ ...r, signals }), healthPolicy);
@@ -66,6 +69,7 @@ reposRoutes.get('/', async (c) => {
       apps: appsByRepo.get(r.full_name) || [],
       is_monorepo: (appsByRepo.get(r.full_name) || []).length > 0,
       health_score: health,
+      activity_status: activityStatus(r.last_commit_at, policy.activity, now),
       trend: trendsByRepo.get(r.full_name) || null,
     };
   });
