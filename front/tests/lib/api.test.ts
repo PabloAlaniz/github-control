@@ -4,11 +4,15 @@ import { apiFetch } from '@/lib/api';
 vi.mock('@/lib/auth', () => ({
   getToken: vi.fn(),
   removeToken: vi.fn(),
+  isAuthDisabled: vi.fn(() => false),
+  notifyUnauthorized: vi.fn(),
 }));
 
-const { getToken, removeToken } = await import('@/lib/auth');
+const { getToken, removeToken, isAuthDisabled, notifyUnauthorized } = await import('@/lib/auth');
 const mockGetToken = vi.mocked(getToken);
 const mockRemoveToken = vi.mocked(removeToken);
+const mockIsAuthDisabled = vi.mocked(isAuthDisabled);
+const mockNotifyUnauthorized = vi.mocked(notifyUnauthorized);
 
 describe('apiFetch', () => {
   let mockFetch: ReturnType<typeof vi.fn>;
@@ -63,6 +67,31 @@ describe('apiFetch', () => {
     mockFetch.mockResolvedValue({ status: 401 });
     await apiFetch('/api/repos');
     expect(mockRemoveToken).not.toHaveBeenCalled();
+  });
+
+  it('asks for sign-in on 401, with or without a token', async () => {
+    mockFetch.mockResolvedValue({ status: 401 });
+    mockGetToken.mockReturnValue('expired-token');
+    await apiFetch('/api/repos');
+    mockGetToken.mockReturnValue(null);
+    await apiFetch('/api/repos');
+    expect(mockNotifyUnauthorized).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not ask for sign-in when the server has it turned off', async () => {
+    mockIsAuthDisabled.mockReturnValueOnce(true);
+    mockGetToken.mockReturnValue('token');
+    mockFetch.mockResolvedValue({ status: 401 });
+    await apiFetch('/api/repos');
+    expect(mockNotifyUnauthorized).not.toHaveBeenCalled();
+    expect(mockRemoveToken).not.toHaveBeenCalled();
+  });
+
+  it('does not ask for sign-in on other responses', async () => {
+    mockGetToken.mockReturnValue('token');
+    mockFetch.mockResolvedValue({ status: 403 });
+    await apiFetch('/api/repos');
+    expect(mockNotifyUnauthorized).not.toHaveBeenCalled();
   });
 
   it('does not remove token on successful response', async () => {

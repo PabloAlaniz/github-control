@@ -20,11 +20,25 @@ export function setAuthDisabled(disabled: boolean): void {
   authDisabledByServer = disabled;
 }
 
+export function isAuthDisabled(): boolean {
+  return authDisabledByServer;
+}
+
+/** Told when the server refuses the session, so the app can send the visitor to sign in. */
+const unauthorizedListeners = new Set<() => void>();
+
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => { unauthorizedListeners.delete(listener); };
+}
+
+export function notifyUnauthorized(): void {
+  unauthorizedListeners.forEach((listener) => listener());
+}
+
 export function isAuthenticated(): boolean {
-  // Bypass authentication when the build or the server has it disabled
-  if (import.meta.env.VITE_DISABLE_AUTH === 'true' || authDisabledByServer) {
-    return true;
-  }
+  // The server decides whether sign-in is needed (see /api/setup/status).
+  if (authDisabledByServer) return true;
 
   const token = getToken();
   if (!token) return false;
