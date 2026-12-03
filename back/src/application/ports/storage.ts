@@ -495,6 +495,82 @@ export interface AlertChannelStore {
   recordDelivery(id: number, outcome: { error: string | null; digest?: boolean }): Promise<void>;
 }
 
+// ── Growth: commit and pull request history ────────
+
+/** A commit on a repo's default branch. Timestamps are ISO-8601. */
+export interface CommitRecord {
+  full_name: string;
+  sha: string;
+  committed_at: string;
+  additions: number;
+  deletions: number;
+  author_login: string | null;
+  author_name: string | null;
+  author_is_bot: boolean;
+  message: string;
+  pr_number: number | null;
+  branch: string | null;
+  /** Title and body of the pull request that brought the commit in. */
+  pr_text: string | null;
+  merged_by: string | null;
+}
+
+export type PullRequestState = 'open' | 'merged' | 'closed';
+
+export interface PullRequestRecord {
+  full_name: string;
+  number: number;
+  state: PullRequestState;
+  branch: string | null;
+  pr_text: string | null;
+  /** Messages of the pull request's commits (the latest ones), joined. */
+  commit_messages: string;
+  author_login: string | null;
+  author_name: string | null;
+  author_is_bot: boolean;
+  additions: number;
+  deletions: number;
+  opened_at: string;
+  merged_at: string | null;
+  closed_at: string | null;
+  pr_updated_at: string;
+}
+
+/** How far the history of a repo has been fetched. */
+export interface GrowthSyncState {
+  full_name: string;
+  /** The oldest instant the first fetch reaches back to. */
+  backfill_since: string | null;
+  /** Where the first fetch of commits stopped (null when it has not started or is done). */
+  commits_cursor: string | null;
+  commits_backfilled: boolean;
+  newest_commit_at: string | null;
+  prs_cursor: string | null;
+  prs_backfilled: boolean;
+  newest_pr_update_at: string | null;
+  synced_at: string | null;
+}
+
+export interface GrowthQuery {
+  /** Only records at or after this instant (commit time; for pull requests, opening or closing time). */
+  since: string;
+  /** Only these repos (full names). */
+  repos?: string[];
+}
+
+export interface GrowthStore {
+  /** Inserts commits, replacing the ones already stored (same repo and sha). */
+  upsertCommits(commits: CommitRecord[]): Promise<void>;
+  /** Inserts pull requests, replacing the ones already stored (same repo and number). */
+  upsertPullRequests(pulls: PullRequestRecord[]): Promise<void>;
+  /** Oldest first. */
+  listCommits(query: GrowthQuery): Promise<CommitRecord[]>;
+  /** Opened, merged or closed since `query.since`; oldest opened first. */
+  listPullRequests(query: GrowthQuery): Promise<PullRequestRecord[]>;
+  getSyncState(fullName: string): Promise<GrowthSyncState | null>;
+  saveSyncState(state: GrowthSyncState): Promise<void>;
+}
+
 export type StorageDump = Record<string, Row[]>;
 
 export interface AdminStore {
@@ -522,5 +598,6 @@ export interface Storage {
   serviceChecks: ServiceCheckStore;
   alerts: AlertStore;
   alertChannels: AlertChannelStore;
+  growth: GrowthStore;
   admin: AdminStore;
 }

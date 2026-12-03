@@ -24,6 +24,7 @@ import * as signals from './signal.repository';
 import * as serviceChecks from './service-check.repository';
 import * as alerts from './alert.repository';
 import * as alertChannels from './alert-channel.repository';
+import * as growth from './growth.repository';
 
 /** Drops the leading client parameter from every function of a module. */
 type Bound<M> = {
@@ -57,6 +58,7 @@ export function createSqlStorage(db: SqlClient): Storage {
     serviceChecks: bind(serviceChecks, db),
     alerts: bind(alerts, db),
     alertChannels: bind(alertChannels, db),
+    growth: bind(growth, db),
     admin: bind(admin, db),
   };
 }

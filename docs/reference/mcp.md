@@ -18,6 +18,7 @@ claude mcp add --transport http github-control https://your-server.example/api/m
 | `list_vulnerabilities` | Known vulnerabilities of the pinned versions, with the fix and the repos affected |
 | `list_services` | Services with their state and uptime |
 | `get_report` | What changed in the last days: highlights, growth, releases, alerts, CI, services |
+| `get_growth` | Who wrote the code: share of AI and autonomous agents, per agent, model, person and repo |
 | `search_code` | Search the code of the tracked repos on GitHub |
 | `get_policy`, `plan_policy` | The policy in force, and a dry run of a new one |
 | `update_repo` | Set a repo's priority, next action or notes in the dashboard |

@@ -316,6 +316,62 @@ export const ALERT_CHANNEL_DEFAULTS: Defaults = {
   updated_at: NOW,
 };
 
+/**
+ * A commit on a repo's default branch, with what is needed to tell who wrote it
+ * (message, branch and body of its pull request). Classified when read, so a
+ * change of the attribution rules applies to the whole history.
+ */
+export const REPO_COMMIT_DEFAULTS: Defaults = {
+  id: null,
+  full_name: null,
+  sha: null,
+  committed_at: null,
+  additions: 0,
+  deletions: 0,
+  author_login: null,
+  author_name: null,
+  author_is_bot: false,
+  message: '',
+  pr_number: null,
+  branch: null,
+  pr_text: null,
+  merged_by: null,
+};
+
+/** A pull request of a repo, in any state. */
+export const REPO_PULL_REQUEST_DEFAULTS: Defaults = {
+  id: null,
+  full_name: null,
+  number: null,
+  state: null,
+  branch: null,
+  pr_text: null,
+  commit_messages: '',
+  author_login: null,
+  author_name: null,
+  author_is_bot: false,
+  additions: 0,
+  deletions: 0,
+  opened_at: null,
+  merged_at: null,
+  closed_at: null,
+  pr_updated_at: null,
+};
+
+/** How far the commit and pull request history of a repo has been fetched. */
+export const GROWTH_SYNC_DEFAULTS: Defaults = {
+  id: null,
+  full_name: null,
+  backfill_since: null,
+  commits_cursor: null,
+  commits_backfilled: false,
+  newest_commit_at: null,
+  prs_cursor: null,
+  prs_backfilled: false,
+  newest_pr_update_at: null,
+  synced_at: null,
+};
+
 export const COLLECTIONS = {
   repos: REPO_DEFAULTS,
   groups: GROUP_DEFAULTS,
@@ -332,6 +388,9 @@ export const COLLECTIONS = {
   service_checks: SERVICE_CHECK_DEFAULTS,
   alerts: ALERT_DEFAULTS,
   alert_channels: ALERT_CHANNEL_DEFAULTS,
+  repo_commits: REPO_COMMIT_DEFAULTS,
+  repo_pull_requests: REPO_PULL_REQUEST_DEFAULTS,
+  growth_sync_state: GROWTH_SYNC_DEFAULTS,
 } as const;
 
 export type CollectionName = keyof typeof COLLECTIONS;
@@ -364,6 +423,7 @@ const NULLABLE_INT_COLUMNS = new Set([
   'id', 'repo_id', 'group_id', 'test_coverage', 'readme_lines', 'complexity_score', 'duplication_pct',
   'repo_size_kb', 'file_count', 'loc', 'summary_tokens_in', 'summary_tokens_out', 'coverage',
   'last_check_response_ms', 'last_check_http_code', 'docs_file_count', 'response_ms', 'http_code',
+  'pr_number', 'number',
 ]);
 const TIMESTAMP_COLUMN = /_at$|^last_health_check$|^last_docs_check$|^last_deep_analysis$/;
 

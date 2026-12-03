@@ -1,7 +1,7 @@
 /**
  * Full sync: refresh the repo list from GitHub, then bring every active repo
  * up to date (health, code metrics, daily snapshot, monorepo apps, CI status,
- * traffic, signals).
+ * traffic, signals, commit and pull request history).
  *
  * It goes through the storage ports only, so it works on any storage driver.
  * One sync runs at a time per process; callers get the run in progress.
@@ -12,6 +12,7 @@ import { syncRepoHealth } from './health-sync.service';
 import { refreshFromGitHub } from './repo-sync.service';
 import { syncRepoTraffic } from './traffic.service';
 import { syncSignals } from './signal.service';
+import { syncRepoGrowth } from './growth-sync.service';
 import { evaluateAlertsQuietly } from './alert.service';
 
 export interface SyncProgress {
@@ -85,6 +86,8 @@ export async function runFullSync(ctx: AppContext, options: SyncOptions = {}): P
         await syncRepoTraffic(ctx, owner, name).catch(() => false);
         // Signals fail per kind (missing permissions, disabled features) without failing the repo.
         await syncSignals(ctx, owner, name).catch(() => null);
+        // History for the growth page; a repo it fails for keeps what it had.
+        await syncRepoGrowth(ctx, owner, name).catch(() => null);
         summary.repos.synced++;
       } catch (error: any) {
         summary.repos.failed++;

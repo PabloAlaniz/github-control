@@ -91,6 +91,20 @@ for (const format of ['json', 'csv'] as FileFormat[]) {
         name: 'Chat, "main"', type: 'slack', config: { url: 'https://hooks.example.com/a,b' },
         kinds: ['service_down'], is_enabled: false, digest: 'off',
       });
+      await s.growth.upsertCommits([{
+        full_name: 'acme/plain', sha: 'abc', committed_at: '2026-03-01T10:00:00.000Z', additions: 3, deletions: 0,
+        author_login: null, author_name: 'dependabot[bot]', author_is_bot: true, message: 'chore: bump, "x"\n\nbody',
+        pr_number: null, branch: null, pr_text: null, merged_by: null,
+      }]);
+      await s.growth.upsertPullRequests([{
+        full_name: 'acme/plain', number: 1, state: 'open', branch: 'claude/x', pr_text: 'T, "q"\nB', commit_messages: '',
+        author_login: 'ana', author_name: null, author_is_bot: false, additions: 0, deletions: 0,
+        opened_at: '2026-03-01T00:00:00.000Z', merged_at: null, closed_at: null, pr_updated_at: '2026-03-01T00:00:00.000Z',
+      }]);
+      await s.growth.saveSyncState({
+        full_name: 'acme/plain', backfill_since: null, commits_cursor: 'c, 1', commits_backfilled: false,
+        newest_commit_at: null, prs_cursor: null, prs_backfilled: true, newest_pr_update_at: null, synced_at: null,
+      });
       return s;
     }
 
@@ -109,6 +123,9 @@ for (const format of ['json', 'csv'] as FileFormat[]) {
         activity: await s.activity.listActivities({ limit: 10, offset: 0 }),
         traffic: await s.traffic.getDaily('acme/plain', 7),
         paths: await s.traffic.getSources('acme/plain', 'path'),
+        commits: await s.growth.listCommits({ since: '2000-01-01T00:00:00.000Z' }),
+        pulls: await s.growth.listPullRequests({ since: '2000-01-01T00:00:00.000Z' }),
+        growthState: await s.growth.getSyncState('acme/plain'),
       };
     }
 

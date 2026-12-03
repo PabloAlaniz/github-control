@@ -24,6 +24,13 @@
  *   activity:                 # repo status by days since the last commit
  *     active_days: 30         # under this: active
  *     abandoned_days: 180     # from this on: abandoned (inactive in between)
+ *   attribution:              # who wrote each change (growth page)
+ *     agent_trailers: [Agent]  # trailer keys naming the agent: "Agent: reviewer"
+ *     branch_agents:           # branch prefix -> agent, for agents without a trailer
+ *       intel/: scout
+ *     ai_markers: []           # extra patterns that mark a change as AI-assisted
+ *   growth:
+ *     backfill_days: 365       # history fetched the first time a repo is synced
  *   signals:
  *     openssf_scorecard: true
  *     known_vulnerabilities: true
@@ -35,6 +42,7 @@
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BASELINE_SETTINGS, baselineValues, isBaselineKey, type Baseline } from './repo-baseline';
+import { DEFAULT_ATTRIBUTION, isValidPattern, type AttributionRules } from './authorship';
 
 export const HEALTH_CATEGORIES = ['ci', 'tests', 'docs', 'quality', 'hygiene', 'freshness'] as const;
 export type HealthCategoryName = (typeof HEALTH_CATEGORIES)[number];
@@ -87,6 +95,10 @@ export interface Policy {
   alerts: { staleDays: number; healthBelow: number; rules: AlertRule[] };
   /** Days since the last commit that separate active, inactive and abandoned repos. */
   activity: { activeDays: number; abandonedDays: number };
+  /** How changes are attributed to agents, people and assistants. */
+  attribution: AttributionRules;
+  /** How much commit and pull request history the growth page keeps. */
+  growth: { backfillDays: number };
   signals: { scorecard: boolean; vulnerabilities: boolean };
 }
 
@@ -138,6 +150,17 @@ const DocumentSchema = z.object({
   activity: z.object({
     active_days: z.number().int().min(1).max(3650),
     abandoned_days: z.number().int().min(1).max(3650),
+  }).partial().strict().optional(),
+  attribution: z.object({
+    agent_trailers: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,39}$/, 'a trailer key is letters, digits and "-"')).max(10),
+    branch_agents: z.record(
+      z.string().min(1).max(100),
+      z.string().regex(/^[\w.-]{1,40}$/, 'an agent is letters, digits, ".", "_" or "-" (max 40)'),
+    ),
+    ai_markers: z.array(z.string().min(1).max(200)).max(20),
+  }).partial().strict().optional(),
+  growth: z.object({
+    backfill_days: z.number().int().min(1).max(3650),
   }).partial().strict().optional(),
   signals: z.object({ openssf_scorecard: z.boolean(), known_vulnerabilities: z.boolean() }).partial().strict().optional(),
 }).strict();
@@ -192,6 +215,9 @@ export function parsePolicyDocument(text: string): ParsedPolicy {
   if (activity.activeDays >= activity.abandonedDays) {
     errors.push(`activity: active_days (${activity.activeDays}) must be less than abandoned_days (${activity.abandonedDays})`);
   }
+  for (const marker of document?.attribution?.ai_markers ?? []) {
+    if (!isValidPattern(marker)) errors.push(`attribution.ai_markers: "${marker}" is not a valid regular expression`);
+  }
   return errors.length > 0 ? { document: null, errors } : { document, errors };
 }
 
@@ -201,6 +227,16 @@ function buildActivity(activity: PolicyDocument['activity']): Policy['activity']
   return {
     activeDays: activity?.active_days ?? DEFAULT_ACTIVITY.activeDays,
     abandonedDays: activity?.abandoned_days ?? DEFAULT_ACTIVITY.abandonedDays,
+  };
+}
+
+export const DEFAULT_GROWTH: Policy['growth'] = { backfillDays: 365 };
+
+function buildAttribution(attribution: PolicyDocument['attribution']): AttributionRules {
+  return {
+    agentTrailers: attribution?.agent_trailers ?? DEFAULT_ATTRIBUTION.agentTrailers,
+    branchAgents: attribution?.branch_agents ?? DEFAULT_ATTRIBUTION.branchAgents,
+    aiMarkers: attribution?.ai_markers ?? DEFAULT_ATTRIBUTION.aiMarkers,
   };
 }
 
@@ -234,6 +270,8 @@ export function buildPolicy(document: PolicyDocument, legacy: LegacySettings = {
       rules: (document.alerts?.rules ?? []) as AlertRule[],
     },
     activity: buildActivity(document.activity),
+    attribution: buildAttribution(document.attribution),
+    growth: { backfillDays: document.growth?.backfill_days ?? DEFAULT_GROWTH.backfillDays },
     signals: { scorecard: document.signals?.openssf_scorecard ?? false, vulnerabilities: document.signals?.known_vulnerabilities ?? false },
   };
 }
@@ -276,6 +314,12 @@ export function serializePolicy(policy: Policy): string {
     },
     alerts: { stale_days: policy.alerts.staleDays, health_below: policy.alerts.healthBelow, rules: policy.alerts.rules },
     activity: { active_days: policy.activity.activeDays, abandoned_days: policy.activity.abandonedDays },
+    attribution: {
+      agent_trailers: policy.attribution.agentTrailers,
+      branch_agents: policy.attribution.branchAgents,
+      ai_markers: policy.attribution.aiMarkers,
+    },
+    growth: { backfill_days: policy.growth.backfillDays },
     signals: { openssf_scorecard: policy.signals.scorecard, known_vulnerabilities: policy.signals.vulnerabilities },
   });
 }

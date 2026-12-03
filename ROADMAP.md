@@ -38,10 +38,12 @@ Where GitHub Control is heading. Nothing here is a promise; priorities follow wh
 - Report: what changed in the last 7, 14 or 30 days
 - Known vulnerabilities of the versions pinned in lockfiles, from the OSV database (opt-in), per repo and across repos
 - Ruby, Java (Maven and Gradle) and .NET in the dependency inventory, lockfiles and vulnerability lookup
+- Growth: who writes the code (autonomous agents, AI-assisted people, people by hand, bots) across repos, with attribution rules in the policy
 
 ## Next
 
-- **AI cost attribution**: track AI coding assistant usage per repo.
+- **AI cost attribution**: put a cost on the AI-written work the Growth page already attributes.
+- Growth per area of a repo, and excluding generated files and lockfiles (needs per-file stats).
 
 ## Later
 

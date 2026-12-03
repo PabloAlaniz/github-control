@@ -223,6 +223,26 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'get_growth',
+    description: 'Who wrote the code over the last days: lines and commits by autonomous agents, AI-assisted people, people by hand and bots, with the share of AI, compared with the period before; plus pull requests, agents, models, people and repos. Attribution follows the policy (trailers such as "Agent: name", Co-Authored-By, branch prefixes).',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        days: { type: 'number', description: 'How many days back (default 30, at most 730)' },
+        repo: { ...repoArg, description: 'Only this repository, as "owner/name" (default: all)' },
+      },
+    },
+    async run(args, api) {
+      const days = Number.isInteger(args.days) && args.days >= 1 && args.days <= 730 ? args.days : 30;
+      const path = args.repo ? `/api/growth/repo/${repoPath(args.repo)}` : '/api/growth';
+      const report = await ask(api, 'GET', `${path}?days=${days}`);
+      // The day-by-day series is for charts; an agent needs the totals.
+      const { series: _series, ...rest } = report;
+      return rest;
+    },
+  },
+  {
     name: 'search_code',
     description: 'Search the code of the tracked repositories on GitHub and get the files and lines that match. Unlike the other tools this asks GitHub live, which allows about 10 searches a minute. Supports GitHub code search qualifiers such as path:, extension: and filename:.',
     readOnly: true,

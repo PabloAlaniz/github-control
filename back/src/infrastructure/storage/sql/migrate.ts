@@ -65,6 +65,17 @@ export const MIGRATIONS: Migration[] = [
       ...await addColumn(db, 'repo_apps', 'docs_missing'),
     ],
   },
+  {
+    version: 7,
+    name: 'growth_history',
+    statements: (dialect) => [
+      createTable('repo_commits', dialect),
+      createTable('repo_pull_requests', dialect),
+      createTable('growth_sync_state', dialect),
+      ...createIndexes('repo_commits'),
+      ...createIndexes('repo_pull_requests'),
+    ],
+  },
 ];
 
 async function columnExists(db: SqlClient, table: string, column: string): Promise<boolean> {

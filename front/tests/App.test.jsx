@@ -10,6 +10,7 @@ vi.mock('@/pages', () => ({
   LoginPage: () => <div data-testid="login-page">Login Page</div>,
   MetricsPage: () => <div data-testid="metrics-page">Metrics Page</div>,
   RepoMetricsPage: () => <div data-testid="repo-metrics-page">Repo Metrics Page</div>,
+  GrowthPage: () => <div data-testid="growth-page">Growth Page</div>,
   DependenciesPage: () => <div data-testid="dependencies-page">Dependencies Page</div>,
   AlertsPage: () => <div data-testid="alerts-page">Alerts Page</div>,
   InboxPage: () => <div data-testid="inbox-page">Inbox Page</div>,

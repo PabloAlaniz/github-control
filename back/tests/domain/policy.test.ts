@@ -24,6 +24,13 @@ health:
       only: public
 alerts:
   stale_days: 30
+attribution:
+  agent_trailers: [Acme-Agent, Agent]
+  branch_agents:
+    intel/: scout
+  ai_markers: ['bot-helper']
+growth:
+  backfill_days: 90
 signals:
   openssf_scorecard: true
 `;
@@ -43,7 +50,19 @@ describe('policy document', () => {
       },
       alerts: { staleDays: 30, healthBelow: 40, rules: [] },
       activity: { activeDays: 30, abandonedDays: 180 },
+      attribution: { agentTrailers: ['Acme-Agent', 'Agent'], branchAgents: { 'intel/': 'scout' }, aiMarkers: ['bot-helper'] },
+      growth: { backfillDays: 90 },
       signals: { scorecard: true, vulnerabilities: false },
+    });
+  });
+
+  it('defaults attribution to the generic "Agent" trailer and a year of history', () => {
+    const policy = buildPolicy({});
+    expect(policy.attribution).toEqual({ agentTrailers: ['Agent'], branchAgents: {}, aiMarkers: [] });
+    expect(policy.growth).toEqual({ backfillDays: 365 });
+    expect(parsePolicyDocument(serializePolicy(policy)).document).toMatchObject({
+      attribution: { agent_trailers: ['Agent'], branch_agents: {}, ai_markers: [] },
+      growth: { backfill_days: 365 },
     });
   });
 
@@ -67,6 +86,10 @@ describe('policy document', () => {
     ['health: { checks: [{ id: a, label: x, files: [a] }, { id: a, label: y, files: [b] }] }', /"a" is used more than once/],
     ['alerts: { stale_days: 1.5 }', /alerts\.stale_days/],
     ['version: 2', /version/],
+    ['attribution: { ai_markers: ["(unclosed"] }', /"\(unclosed" is not a valid regular expression/],
+    ['attribution: { agent_trailers: ["has space"] }', /attribution\.agent_trailers\.0/],
+    ['attribution: { branch_agents: { "feat/": "two words" } }', /an agent is letters/],
+    ['growth: { backfill_days: 0 }', /growth\.backfill_days/],
   ])('rejects %s', (text, message) => {
     const { document, errors } = parsePolicyDocument(text);
     expect(document).toBeNull();
