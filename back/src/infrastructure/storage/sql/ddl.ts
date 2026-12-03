@@ -25,6 +25,9 @@ const UNIQUE_KEYS: Record<CollectionName, string[][]> = {
   service_checks: [],
   alerts: [],
   alert_channels: [],
+  repo_commits: [['full_name', 'sha']],
+  repo_pull_requests: [['full_name', 'number']],
+  growth_sync_state: [['full_name']],
 };
 
 const HAS_UPDATED_AT: CollectionName[] = ['repos', 'groups', 'services', 'repo_apps'];
@@ -37,6 +40,7 @@ const INDEXES: [CollectionName, string][] = [
   ['repo_groups', 'group_id'],
   ['service_checks', 'service_slug'], ['service_checks', 'checked_at'],
   ['alerts', 'status'], ['alerts', 'opened_at'],
+  ['repo_commits', 'committed_at'], ['repo_pull_requests', 'opened_at'],
 ];
 
 /** `CREATE INDEX IF NOT EXISTS` for the indexed columns of one table (for migrations after the baseline). */

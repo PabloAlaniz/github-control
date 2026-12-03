@@ -50,6 +50,14 @@ activity:
   active_days: 30
   abandoned_days: 180
 
+# Who wrote each change, on the Growth page.
+attribution:
+  agent_trailers: [Agent]
+  branch_agents:
+    deps/: renovator
+growth:
+  backfill_days: 365
+
 signals:
   openssf_scorecard: true
   known_vulnerabilities: true

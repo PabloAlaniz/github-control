@@ -134,6 +134,12 @@ The repo settings baseline is one of these settings: `domain/repo-baseline.ts` h
 
 `back/scripts/unified-sync.ts` (and the Rust clone-based snapshot next to it) is the older, standalone sync that writes to PostgreSQL directly. It remains for Workers deployments, where a full sync does not fit in a request.
 
+### Growth history
+
+`services/growth-sync.service.ts` keeps each repo's commits on the default branch and its pull requests in the `repo_commits` and `repo_pull_requests` collections, through GitHub's GraphQL API (`lib/github/history.ts`: one page carries line counts and the pull request of every commit). The first syncs walk back `growth.backfill_days`, a bounded number of pages per sync, saving a cursor in `growth_sync_state` after every page; later syncs fetch only what is new. It is not a signal: signals hold one page of data in one record, this is paged history.
+
+The stored records are raw facts (message, branch, pull request text, author). `domain/authorship.ts` decides who wrote each one, with the policy's `attribution` rules, when `services/growth.service.ts` builds the report, so a change of the rules applies to the whole history without fetching it again.
+
 ### Signals
 
 A signal is data about one repo that is fetched from GitHub and cached: one record per repo and kind in the `repo_signals` collection, with the processed result as JSON. Each kind has a collector in `lib/signals/` (a function from a `SignalContext` to plain data) registered in `SIGNAL_COLLECTORS`; adding a kind is adding an entry there and the UI for it. The context memoizes the repo metadata and file tree, so the collectors of one sync share those calls.

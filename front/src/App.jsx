@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { HomePage, ActivityPage, LoginPage, MetricsPage, RepoMetricsPage, DependenciesPage, AlertsPage, InboxPage, EmbedsPage, StatusPage, PolicyPage, SearchPage, ReportPage } from './pages';
+import { HomePage, ActivityPage, LoginPage, MetricsPage, GrowthPage, RepoMetricsPage, DependenciesPage, AlertsPage, InboxPage, EmbedsPage, StatusPage, PolicyPage, SearchPage, ReportPage } from './pages';
 import { SetupPage } from './pages/SetupPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ProtectedRoute } from './components/templates/ProtectedRoute';
@@ -57,6 +57,7 @@ function App() {
       <Route path="/activity" element={<ProtectedRoute><ActivityPage /></ProtectedRoute>} />
       <Route path="/metrics" element={<ProtectedRoute><MetricsPage /></ProtectedRoute>} />
       <Route path="/metrics/:owner/:repo" element={<ProtectedRoute><RepoMetricsPage /></ProtectedRoute>} />
+      <Route path="/growth" element={<ProtectedRoute><GrowthPage /></ProtectedRoute>} />
       <Route path="/dependencies" element={<ProtectedRoute><DependenciesPage /></ProtectedRoute>} />
       <Route path="/status" element={<StatusPage />} />
       <Route path="/embeds" element={<ProtectedRoute><EmbedsPage /></ProtectedRoute>} />

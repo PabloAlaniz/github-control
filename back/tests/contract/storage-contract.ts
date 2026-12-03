@@ -815,6 +815,66 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
       });
     });
 
+    // ── Growth history ────────────────────────────────
+    describe('growth', () => {
+      const commit = (sha: string, committedAt: string, extra: Record<string, unknown> = {}) => ({
+        full_name: 'acme/a', sha, committed_at: committedAt, additions: 10, deletions: 2,
+        author_login: 'ana', author_name: 'Ana', author_is_bot: false,
+        message: 'feat: x\n\nAgent: scout', pr_number: 7, branch: 'feat/x', pr_text: 'Title, "quoted"\n\nbody',
+        merged_by: 'ana', ...extra,
+      });
+      const pull = (number: number, openedAt: string, extra: Record<string, unknown> = {}) => ({
+        full_name: 'acme/a', number, state: 'merged' as const, branch: 'claude/x', pr_text: 'T\n\nB',
+        commit_messages: 'one\n\ntwo', author_login: 'ana', author_name: null, author_is_bot: false,
+        additions: 5, deletions: 1, opened_at: openedAt, merged_at: '2026-03-02T00:00:00.000Z', closed_at: '2026-03-02T00:00:00.000Z',
+        pr_updated_at: '2026-03-02T00:00:00.000Z', ...extra,
+      });
+
+      it('stores commits once per sha and lists them oldest first from an instant', async () => {
+        await s.growth.upsertCommits([
+          commit('b', '2026-03-02T10:00:00.000Z'),
+          commit('a', '2026-03-01T10:00:00.000Z'),
+          commit('old', '2025-01-01T00:00:00.000Z'),
+          commit('c', '2026-03-03T10:00:00.000Z', { full_name: 'acme/b', pr_number: null, branch: null, pr_text: null, merged_by: null, author_is_bot: true }),
+        ]);
+        await s.growth.upsertCommits([commit('a', '2026-03-01T10:00:00.000Z', { additions: 99 })]);
+        await s.growth.upsertCommits([]);
+
+        const all = json(await s.growth.listCommits({ since: '2026-01-01T00:00:00.000Z' }));
+        expect(all.map((c: any) => c.sha)).toEqual(['a', 'b', 'c']);
+        expect(all[0]).toEqual(commit('a', '2026-03-01T10:00:00.000Z', { additions: 99 }));
+        expect(all[2]).toMatchObject({ author_is_bot: true, pr_number: null, branch: null });
+        expect(json(await s.growth.listCommits({ since: '2026-01-01T00:00:00.000Z', repos: ['acme/b'] })).map((c: any) => c.sha)).toEqual(['c']);
+        expect(await s.growth.listCommits({ since: '2026-01-01T00:00:00.000Z', repos: [] })).toEqual([]);
+      });
+
+      it('stores pull requests once per number and lists those opened, merged or closed since an instant', async () => {
+        await s.growth.upsertPullRequests([
+          pull(1, '2026-03-01T00:00:00.000Z'),
+          pull(2, '2025-12-01T00:00:00.000Z', { state: 'open', merged_at: null, closed_at: null }),
+          pull(3, '2025-12-01T00:00:00.000Z', { state: 'closed', merged_at: null, closed_at: '2026-02-01T00:00:00.000Z' }),
+        ]);
+        await s.growth.upsertPullRequests([pull(1, '2026-03-01T00:00:00.000Z', { author_is_bot: true })]);
+
+        const list = json(await s.growth.listPullRequests({ since: '2026-01-01T00:00:00.000Z' }));
+        expect(list.map((p: any) => p.number)).toEqual([3, 1]);
+        expect(list[1]).toEqual(pull(1, '2026-03-01T00:00:00.000Z', { author_is_bot: true }));
+        expect(await s.growth.listPullRequests({ since: '2026-01-01T00:00:00.000Z', repos: ['acme/none'] })).toEqual([]);
+      });
+
+      it('keeps one sync state per repo', async () => {
+        expect(await s.growth.getSyncState('acme/a')).toBeNull();
+        const state = {
+          full_name: 'acme/a', backfill_since: '2025-03-01T00:00:00.000Z', commits_cursor: 'abc 50',
+          commits_backfilled: false, newest_commit_at: '2026-03-01T00:00:00.000Z', prs_cursor: null,
+          prs_backfilled: true, newest_pr_update_at: '2026-03-02T00:00:00.000Z', synced_at: '2026-03-03T00:00:00.000Z',
+        };
+        await s.growth.saveSyncState(state);
+        await s.growth.saveSyncState({ ...state, commits_cursor: null, commits_backfilled: true });
+        expect(json(await s.growth.getSyncState('acme/a'))).toEqual({ ...state, commits_cursor: null, commits_backfilled: true });
+      });
+    });
+
     // ── Saved views ───────────────────────────────────
     describe('saved views', () => {
       it('creates, lists by name ignoring case, replaces by name and deletes', async () => {
@@ -1033,9 +1093,9 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         const dump = json(await s.admin.exportAll());
 
         expect(Object.keys(dump).sort()).toEqual([
-          'activity_log', 'alert_channels', 'alerts', 'coverage_reports', 'groups', 'repo_apps', 'repo_groups',
-          'repo_metrics_history', 'repo_signals', 'repo_traffic_daily', 'repo_traffic_sources', 'repos',
-          'saved_views', 'service_checks', 'services',
+          'activity_log', 'alert_channels', 'alerts', 'coverage_reports', 'groups', 'growth_sync_state', 'repo_apps',
+          'repo_commits', 'repo_groups', 'repo_metrics_history', 'repo_pull_requests', 'repo_signals',
+          'repo_traffic_daily', 'repo_traffic_sources', 'repos', 'saved_views', 'service_checks', 'services',
         ]);
         expect(dump.repos.map((r: any) => r.full_name)).toEqual(['acme/plain', 'acme/tricky']);
         expect(dump.repo_metrics_history[0].snapshot_date).toBe(today());
@@ -1115,6 +1175,21 @@ export async function populateEverything(s: Storage) {
   });
   await s.serviceChecks.recordCheck('svc', 'healthy', 12, 200);
   await s.serviceChecks.recordCheck('svc', 'down', null, null);
+  await s.growth.upsertCommits([{
+    full_name: 'acme/plain', sha: 'abc', committed_at: '2026-03-01T10:00:00.000Z', additions: 3, deletions: 1,
+    author_login: 'ana', author_name: 'Ana, "A"', author_is_bot: false, message: 'feat: x, "y"\n\nAgent: scout',
+    pr_number: 4, branch: 'feat/x', pr_text: 'T\nB', merged_by: null,
+  }]);
+  await s.growth.upsertPullRequests([{
+    full_name: 'acme/plain', number: 4, state: 'merged', branch: 'feat/x', pr_text: 'T\nB', commit_messages: 'a,\n"b"',
+    author_login: 'ana', author_name: null, author_is_bot: false, additions: 3, deletions: 1,
+    opened_at: '2026-03-01T00:00:00.000Z', merged_at: '2026-03-01T10:00:00.000Z', closed_at: '2026-03-01T10:00:00.000Z',
+    pr_updated_at: '2026-03-01T10:00:00.000Z',
+  }]);
+  await s.growth.saveSyncState({
+    full_name: 'acme/plain', backfill_since: '2025-03-01T00:00:00.000Z', commits_cursor: null, commits_backfilled: true,
+    newest_commit_at: '2026-03-01T10:00:00.000Z', prs_cursor: 'x', prs_backfilled: false, newest_pr_update_at: null, synced_at: null,
+  });
   await s.traffic.replaceSources('acme/plain', today(), 'referrer', [{ label: 'google.com', hits: 9, uniques: 4 }]);
   await s.activity.logActivity({
     action: 'x', entityType: 'repo', entityId: 'acme/plain', actorType: 'human', actorName: 'user',

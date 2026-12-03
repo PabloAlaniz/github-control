@@ -14,6 +14,10 @@ const mockTraffic = vi.fn();
 vi.mock('@back/services/traffic.service', () => ({
   syncRepoTraffic: (...args: any[]) => mockTraffic(...args),
 }));
+vi.mock('@back/services/growth-sync.service', () => ({
+  syncRepoGrowth: (...args: any[]) => mockGrowth(...args),
+}));
+const mockGrowth = vi.fn();
 const mockSignals = vi.fn();
 vi.mock('@back/services/signal.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@back/services/signal.service')>()),
@@ -43,6 +47,7 @@ describe('full sync', () => {
     mockGetRepos.mockResolvedValue([gh('a'), gh('b'), gh('archived', { is_archived: true })]);
     mockSyncRepoHealth.mockResolvedValue({});
     mockSignals.mockResolvedValue([]);
+    mockGrowth.mockResolvedValue({ commits: 0, pullRequests: 0, backfilling: false });
     mockTraffic.mockResolvedValue(true);
     mockLatestRun.mockResolvedValue({ conclusion: 'success', html_url: 'https://ci/1', run_at: '2026-01-02T03:04:05Z' });
   });
@@ -58,6 +63,7 @@ describe('full sync', () => {
     expect(summary.error).toBeUndefined();
     expect(mockSyncRepoHealth.mock.calls.map((c) => `${c[1]}/${c[2]}`).sort()).toEqual(['acme/a', 'acme/b']);
     expect(mockSyncRepoHealth.mock.calls[0][3]).toEqual({ type: 'system', name: 'schedule_sync' });
+    expect(mockGrowth.mock.calls.map((c) => `${c[1]}/${c[2]}`).sort()).toEqual(['acme/a', 'acme/b']);
     expect(await ctx.storage.repos.getRepo('acme/a')).toMatchObject({
       ci_status: 'success', ci_status_url: 'https://ci/1', ci_status_run_at: '2026-01-02T03:04:05.000Z',
     });

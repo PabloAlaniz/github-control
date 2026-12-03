@@ -10,7 +10,7 @@ import { sqliteDialect, type SqlClient, type Statement } from './client';
 
 /** List/object columns are stored as JSON text; these names are parsed back on read. */
 const JSON_COLUMNS = new Set(['blockers', 'topics', 'production_urls', 'summary', 'metadata', 'groups', 'data', 'detail', 'config', 'kinds', 'docs_missing']);
-const BOOLEAN_COLUMN = /^(is|has)_/;
+const BOOLEAN_COLUMN = /^(is|has)_|_is_bot$|_backfilled$/;
 
 // Loaded through require so bundlers and test runners that predate
 // `node:sqlite` do not try to resolve it themselves.

@@ -57,7 +57,7 @@ The documentation lives in [`docs/`](docs/) and is published at **https://pabloa
 | | |
 |---|---|
 | Guide | [Getting started](docs/guide/getting-started.md) · [Updating](docs/guide/updating.md) · [Demo mode](docs/guide/demo-mode.md) · [Configuration](docs/guide/configuration.md) · [Storage](docs/guide/storage.md) · [Syncing](docs/guide/syncing.md) · [Cloudflare Workers](docs/guide/cloudflare-workers.md) · [Security notes](docs/guide/security.md) |
-| Features | [Overview](docs/features/overview.md) · [Policy](docs/features/policy.md) · [Inbox](docs/features/inbox.md) · [Report](docs/features/report.md) · [Alerts](docs/features/alerts.md) · [Code search](docs/features/code-search.md) · [Coverage from CI](docs/features/coverage.md) · [Badges and cards](docs/features/badges-and-cards.md) · [Status page](docs/features/status-page.md) |
+| Features | [Overview](docs/features/overview.md) · [Policy](docs/features/policy.md) · [Inbox](docs/features/inbox.md) · [Report](docs/features/report.md) · [Growth](docs/features/growth.md) · [Alerts](docs/features/alerts.md) · [Code search](docs/features/code-search.md) · [Coverage from CI](docs/features/coverage.md) · [Badges and cards](docs/features/badges-and-cards.md) · [Status page](docs/features/status-page.md) |
 | Reference | [API](docs/reference/api.md) · [MCP server](docs/reference/mcp.md) |
 | Contributing | [Development](docs/contributing/development.md) · [Translating](docs/contributing/translating.md) · [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) |
 

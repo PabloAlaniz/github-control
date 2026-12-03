@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
     Activity, BadgeCheck, BarChart3, Bell, FileSearch, Inbox, LayoutGrid, LogOut, Menu, Monitor, Moon, Newspaper, Package,
-    ScrollText, Settings, Sun, X,
+    ScrollText, Settings, Sprout, Sun, X,
 } from 'lucide-react';
 import { useAlertCount } from '../../../hooks/useAlertCount';
 import { useTheme } from '../../../hooks/useTheme';
@@ -20,6 +20,7 @@ export const NAV_ITEMS = [
     { path: '/report', label: 'Report', icon: Newspaper },
     { path: '/search', label: 'Search', icon: FileSearch },
     { path: '/metrics', label: 'Metrics', icon: BarChart3, repoFilters: true },
+    { path: '/growth', label: 'Growth', icon: Sprout, repoFilters: true },
     { path: '/dependencies', label: 'Deps', icon: Package },
     { path: '/activity', label: 'Activity', icon: Activity },
     { path: '/policy', label: 'Policy', icon: ScrollText },
