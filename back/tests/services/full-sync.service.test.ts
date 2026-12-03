@@ -13,7 +13,9 @@ vi.mock('@back/services/health-sync.service', () => ({
 const mockTraffic = vi.fn();
 vi.mock('@back/services/traffic.service', () => ({
   syncRepoTraffic: (...args: any[]) => mockTraffic(...args),
+  syncRepoStars: (...args: any[]) => mockStars(...args),
 }));
+const mockStars = vi.fn().mockResolvedValue(true);
 vi.mock('@back/services/growth-sync.service', () => ({
   syncRepoGrowth: (...args: any[]) => mockGrowth(...args),
 }));

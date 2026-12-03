@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { serviceContext, type HttpEnv } from '../http/context';
-import { syncRepoTraffic } from '../services/traffic.service';
+import { buildTrafficHistory, syncRepoTraffic } from '../services/traffic.service';
 import { parseJson } from '../http/parse-json';
 import { TrafficSummaryQuerySchema } from '../schemas/metrics';
 
@@ -34,6 +34,18 @@ trafficRoutes.post('/summary', async (c) => {
   const input = await parseJson(c, TrafficSummaryQuerySchema);
   if ('response' in input) return input.response;
   return summary(c, input.data.days, input.data.repos);
+});
+
+// Evolution over time: daily traffic, star history and stars/forks/watchers snapshots.
+trafficRoutes.get('/history', async (c) => {
+  const days = daysParam(c.req.query('days'), 90);
+  return c.json(await buildTrafficHistory(serviceContext(c), days));
+});
+
+trafficRoutes.post('/history', async (c) => {
+  const input = await parseJson(c, TrafficSummaryQuerySchema);
+  if ('response' in input) return input.response;
+  return c.json(await buildTrafficHistory(serviceContext(c), input.data.days, input.data.repos));
 });
 
 // Traffic of one repo: daily history plus the latest referrers and popular paths.

@@ -10,7 +10,7 @@ import type { AppContext } from '../application/context';
 import { deriveCiStatus, getLatestWorkflowRun } from '../lib/github/workflows';
 import { syncRepoHealth } from './health-sync.service';
 import { refreshFromGitHub } from './repo-sync.service';
-import { syncRepoTraffic } from './traffic.service';
+import { syncRepoStars, syncRepoTraffic } from './traffic.service';
 import { syncSignals } from './signal.service';
 import { syncRepoGrowth } from './growth-sync.service';
 import { evaluateAlertsQuietly } from './alert.service';
@@ -84,6 +84,8 @@ export async function runFullSync(ctx: AppContext, options: SyncOptions = {}): P
         });
         // Traffic needs push access; repos without it are simply skipped.
         await syncRepoTraffic(ctx, owner, name).catch(() => false);
+        // Star history for the trend charts; a repo it fails for keeps what it had.
+        await syncRepoStars(ctx, owner, name).catch(() => false);
         // Signals fail per kind (missing permissions, disabled features) without failing the repo.
         await syncSignals(ctx, owner, name).catch(() => null);
         // History for the growth page; a repo it fails for keeps what it had.

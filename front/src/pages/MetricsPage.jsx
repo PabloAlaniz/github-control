@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { Badge } from '../components/atoms/Badge';
 import { apiFetch } from '../lib/api';
 import { TrafficOverview } from '../components/organisms/TrafficOverview';
+import { TrafficTrend } from '../components/organisms/TrafficTrend';
 import { SidebarPanel } from '../components/organisms/SidebarPanel';
 import { SavedViews } from '../components/molecules/SavedViews';
 import { useGithubData } from '../hooks';
@@ -572,6 +573,8 @@ export function MetricsPage() {
                   </table>
                 </div>
               </Card>
+
+              <TrafficTrend days={timeRange} repos={repoFilter} />
 
               <TrafficOverview days={timeRange} repos={repoFilter} />
 

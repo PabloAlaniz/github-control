@@ -253,6 +253,18 @@ export const TRAFFIC_SOURCE_DEFAULTS: Defaults = {
   uniques: 0,
 };
 
+/**
+ * Stars a repo gained on one day, rebuilt from GitHub's star history, and its
+ * star count at the end of that day. Only days with new stars are stored.
+ */
+export const STAR_DAILY_DEFAULTS: Defaults = {
+  id: null,
+  full_name: null,
+  day: null,
+  stars: 0,
+  stars_total: 0,
+};
+
 /** A named combination of dashboard tab + filters (`query` is the dashboard query string, without "?"). */
 export const SAVED_VIEW_DEFAULTS: Defaults = {
   id: null,
@@ -383,6 +395,7 @@ export const COLLECTIONS = {
   activity_log: ACTIVITY_DEFAULTS,
   repo_traffic_daily: TRAFFIC_DAILY_DEFAULTS,
   repo_traffic_sources: TRAFFIC_SOURCE_DEFAULTS,
+  repo_star_daily: STAR_DAILY_DEFAULTS,
   saved_views: SAVED_VIEW_DEFAULTS,
   repo_signals: REPO_SIGNAL_DEFAULTS,
   service_checks: SERVICE_CHECK_DEFAULTS,

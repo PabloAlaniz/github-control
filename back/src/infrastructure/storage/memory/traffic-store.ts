@@ -24,11 +24,10 @@ export function createTrafficStore(db: MemoryDb): TrafficStore {
   return {
     async upsertDaily(fullName, days) {
       for (const d of days) {
-        const values = {
-          views: d.views, views_unique: d.views_unique,
-          clones: d.clones, clones_unique: d.clones_unique, fetched_at: db.now(),
-        };
         const existing = daily().find((row) => row.full_name === fullName && row.day === d.day);
+        // Keep the highest count seen for a day: the oldest day of GitHub's window comes back partial.
+        const values: Row = { fetched_at: db.now() };
+        for (const column of COUNTS) values[column] = Math.max(existing?.[column] ?? 0, d[column]);
         if (existing) db.update('repo_traffic_daily', existing, values);
         else db.insert('repo_traffic_daily', { full_name: fullName, day: d.day, ...values });
       }
@@ -79,6 +78,36 @@ export function createTrafficStore(db: MemoryDb): TrafficStore {
           .sort((a, b) => b.hits - a.hits || compareText(a.label, b.label))
           .map((row) => ({ label: row.label, title: row.title, hits: row.hits, uniques: row.uniques })),
       };
+    },
+
+    async replaceStarHistory(fullName, days) {
+      db.remove('repo_star_daily', (row) => row.full_name === fullName);
+      for (const d of days) {
+        db.insert('repo_star_daily', { full_name: fullName, day: d.day, stars: d.stars, stars_total: d.stars_total });
+      }
+      await db.commit();
+    },
+
+    async getStarHistory(repos) {
+      const only = repos ? new Set(repos) : null;
+      return db.table('repo_star_daily')
+        .filter((row) => !only || only.has(row.full_name))
+        .sort((a, b) => compareText(a.day, b.day) || compareText(a.full_name, b.full_name))
+        .map((row) => ({ full_name: row.full_name, day: row.day, stars: row.stars, stars_total: row.stars_total }));
+    },
+
+    async getPopularityHistory(days, repos) {
+      const only = repos ? new Set(repos) : null;
+      const rows = db.table('repo_metrics_history')
+        .filter((row) => row.snapshot_date >= since(days) && (!only || only.has(row.full_name)));
+      return [...groupBy(rows, 'snapshot_date').entries()]
+        .sort(([a], [b]) => compareText(a, b))
+        .map(([day, rows]) => ({
+          day,
+          stars: rows.reduce((sum, r) => sum + (r.stars ?? 0), 0),
+          forks: rows.reduce((sum, r) => sum + (r.forks ?? 0), 0),
+          watchers: rows.reduce((sum, r) => sum + (r.subscribers_count ?? 0), 0),
+        }));
     },
   };
 }

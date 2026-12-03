@@ -78,6 +78,7 @@ for (const format of ['json', 'csv'] as FileFormat[]) {
       });
       const today = new Date().toISOString().slice(0, 10);
       await s.traffic.upsertDaily('acme/plain', [{ day: today, views: 3, views_unique: 2, clones: 1, clones_unique: 1 }]);
+      await s.traffic.replaceStarHistory('acme/plain', [{ day: today, stars: 1, stars_total: 1 }]);
       await s.traffic.replaceSources('acme/plain', today, 'path', [{ label: '/acme/plain', title: 'a, "title"', hits: 3, uniques: 2 }]);
       await s.savedViews.upsertSavedView('Stale, "quoted"', 'stale=1&q=a%2Cb');
       await s.signals.upsertSignal('acme/tricky', 'standards', { passed: 0, total: 2, checks: [{ label: 'a, "b"\nc', passed: null }] });

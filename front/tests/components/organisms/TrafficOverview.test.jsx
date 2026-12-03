@@ -39,7 +39,7 @@ describe('TrafficOverview', () => {
         const repos = Array.from({ length: 13 }, (_, i) => repo(`r${i}`, 100 - i));
         mockApiFetch.mockResolvedValue({ ok: true, json: async () => ({ days: 30, totals: { views: 1, views_unique: 1, clones: 0, clones_unique: 0 }, daily: [], repos }) });
         renderOverview();
-        expect(await screen.findByText('Showing the 10 most viewed of 13 repositories.')).toBeInTheDocument();
+        expect(await screen.findByText('Showing the 10 most viewed of 13 repositories (13 with views).')).toBeInTheDocument();
         expect(screen.getAllByRole('row')).toHaveLength(11);
     });
 

@@ -76,6 +76,11 @@ export const MIGRATIONS: Migration[] = [
       ...createIndexes('repo_pull_requests'),
     ],
   },
+  {
+    version: 8,
+    name: 'star_history',
+    statements: (dialect) => [createTable('repo_star_daily', dialect)],
+  },
 ];
 
 async function columnExists(db: SqlClient, table: string, column: string): Promise<boolean> {
