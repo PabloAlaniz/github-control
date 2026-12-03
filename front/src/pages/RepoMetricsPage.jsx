@@ -12,6 +12,7 @@ import { renderBool } from '../components/organisms/shared/tableHelpers';
 import { CiDailyBars, CiWorkflowTable } from '../components/molecules/RepoSignals';
 import { formatDuration } from '../lib/signals';
 import { TrafficPanel } from '../components/organisms/TrafficPanel';
+import { TrafficTrend } from '../components/organisms/TrafficTrend';
 import {
   CHART_GRID_STROKE, chartTick, CHART_TOOLTIP_STYLE,
   CHART_TOOLTIP_LABEL_STYLE, CHART_LEGEND_STYLE
@@ -31,6 +32,8 @@ const HealthBadge = ({ value, label }) => (
 
 export function RepoMetricsPage() {
   const { owner, repo } = useParams();
+  // Stable list, so the trend does not refetch on every render.
+  const trendRepos = useMemo(() => [`${owner}/${repo}`], [owner, repo]);
   const navigate = useNavigate();
   const [timeRange, setTimeRange] = useState('30');
   const [data, setData] = useState(null);
@@ -322,6 +325,8 @@ export function RepoMetricsPage() {
               </Card>
             </>
           )}
+
+          <TrafficTrend days={timeRange} repos={trendRepos} />
 
           <TrafficPanel owner={owner} repo={repo} days={timeRange} />
         </div>

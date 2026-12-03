@@ -104,6 +104,29 @@ describe('traffic routes', () => {
     expect((await summary({ repos: [1] })).status).toBe(400);
   });
 
+  it('serves the evolution of traffic and stars for the listed repos', async () => {
+    await storage.traffic.upsertDaily('acme/api', [{ day: daysAgo(1), views: 10, views_unique: 4, clones: 2, clones_unique: 1 }]);
+    await storage.traffic.upsertDaily('acme/web', [{ day: daysAgo(1), views: 50, views_unique: 20, clones: 0, clones_unique: 0 }]);
+    await storage.traffic.replaceStarHistory('acme/api', [
+      { day: daysAgo(30), stars: 2, stars_total: 2 }, { day: daysAgo(1), stars: 1, stars_total: 3 },
+    ]);
+    await storage.traffic.replaceStarHistory('acme/web', [{ day: daysAgo(2), stars: 5, stars_total: 5 }]);
+    const history = (body: unknown) => request('/api/traffic/history', { method: 'POST', body: JSON.stringify(body) });
+
+    const only = await (await history({ days: 3, repos: ['acme/api'] })).json();
+    expect(only.traffic).toEqual([{ day: daysAgo(1), views: 10, views_unique: 4, clones: 2, clones_unique: 1 }]);
+    expect(only.stars).toEqual([
+      { day: daysAgo(3), stars: 0, stars_total: 2 },
+      { day: daysAgo(2), stars: 0, stars_total: 2 },
+      { day: daysAgo(1), stars: 1, stars_total: 3 },
+      { day: today, stars: 0, stars_total: 3 },
+    ]);
+    expect(only.popularity).toEqual([]);
+
+    const all = await (await request('/api/traffic/history?days=3')).json();
+    expect(all.stars.map((d: any) => d.stars_total)).toEqual([2, 7, 8, 8]);
+  });
+
   it('explains when the token cannot read traffic, and reports other failures', async () => {
     mockOctokit.repos.getViews.mockRejectedValue(Object.assign(new Error('Must have push access'), { status: 403 }));
     const denied = await request('/api/traffic/repo/acme/api/sync', { method: 'POST' });

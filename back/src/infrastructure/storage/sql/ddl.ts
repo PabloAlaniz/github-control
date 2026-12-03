@@ -20,6 +20,7 @@ const UNIQUE_KEYS: Record<CollectionName, string[][]> = {
   activity_log: [],
   repo_traffic_daily: [['full_name', 'day']],
   repo_traffic_sources: [['full_name', 'day', 'kind', 'label']],
+  repo_star_daily: [['full_name', 'day']],
   saved_views: [['name']],
   repo_signals: [['full_name', 'kind']],
   service_checks: [],

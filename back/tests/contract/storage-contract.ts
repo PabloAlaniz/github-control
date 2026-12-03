@@ -784,6 +784,49 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         expect(await s.traffic.getTotalsByRepo(14, [])).toEqual([]);
       });
 
+      it('keeps the highest count seen for a day (GitHub reports the edge of its window in part)', async () => {
+        await s.traffic.upsertDaily('acme/a', [day(daysAgo(13), 73, 10)]);
+        await s.traffic.upsertDaily('acme/a', [day(daysAgo(13), 18, 12)]);
+        expect(json(await s.traffic.getDaily('acme/a', 14))).toEqual([
+          { day: daysAgo(13), views: 73, views_unique: 37, clones: 12, clones_unique: 6 },
+        ]);
+      });
+
+      it('replaces the star history of a repo and serves it oldest first', async () => {
+        await s.traffic.replaceStarHistory('acme/a', [
+          { day: daysAgo(10), stars: 1, stars_total: 1 }, { day: daysAgo(2), stars: 2, stars_total: 3 },
+        ]);
+        await s.traffic.replaceStarHistory('acme/b', [{ day: daysAgo(5), stars: 4, stars_total: 4 }]);
+        await s.traffic.replaceStarHistory('acme/a', [
+          { day: daysAgo(10), stars: 1, stars_total: 1 }, { day: daysAgo(2), stars: 3, stars_total: 4 },
+        ]);
+
+        expect(json(await s.traffic.getStarHistory())).toEqual([
+          { full_name: 'acme/a', day: daysAgo(10), stars: 1, stars_total: 1 },
+          { full_name: 'acme/b', day: daysAgo(5), stars: 4, stars_total: 4 },
+          { full_name: 'acme/a', day: daysAgo(2), stars: 3, stars_total: 4 },
+        ]);
+        expect(json(await s.traffic.getStarHistory(['acme/b'])).length).toBe(1);
+        expect(await s.traffic.getStarHistory([])).toEqual([]);
+
+        await s.traffic.replaceStarHistory('acme/b', []);
+        expect(json(await s.traffic.getStarHistory(['acme/b']))).toEqual([]);
+      });
+
+      it('sums stars, forks and watchers (subscribers) per metrics snapshot', async () => {
+        await s.repos.refreshFromGitHub([ghRepo('a'), ghRepo('b')]);
+        for (const name of ['a', 'b']) {
+          const { id } = (await s.groups.getRepoId(`acme/${name}`))!;
+          await s.metrics.upsertSnapshot(snapshotInput(id, `acme/${name}`));
+        }
+        expect(json(await s.traffic.getPopularityHistory(30))).toEqual([
+          { day: today(), stars: 10, forks: 2, watchers: 4 },
+        ]);
+        expect(json(await s.traffic.getPopularityHistory(30, ['acme/a']))).toEqual([
+          { day: today(), stars: 5, forks: 1, watchers: 2 },
+        ]);
+      });
+
       it('keeps the latest referrers and paths per repo', async () => {
         await s.traffic.replaceSources('acme/a', daysAgo(2), 'referrer', [
           { label: 'old.example', hits: 99, uniques: 9 },
@@ -1094,7 +1137,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
 
         expect(Object.keys(dump).sort()).toEqual([
           'activity_log', 'alert_channels', 'alerts', 'coverage_reports', 'groups', 'growth_sync_state', 'repo_apps',
-          'repo_commits', 'repo_groups', 'repo_metrics_history', 'repo_pull_requests', 'repo_signals',
+          'repo_commits', 'repo_groups', 'repo_metrics_history', 'repo_pull_requests', 'repo_signals', 'repo_star_daily',
           'repo_traffic_daily', 'repo_traffic_sources', 'repos', 'saved_views', 'service_checks', 'services',
         ]);
         expect(dump.repos.map((r: any) => r.full_name)).toEqual(['acme/plain', 'acme/tricky']);

@@ -322,8 +322,27 @@ export interface TrafficSource {
   uniques: number;
 }
 
+/** Stars a repo gained on one UTC day and its star count at the end of it. */
+export interface StarDay {
+  day: string;
+  stars: number;
+  stars_total: number;
+}
+
+/** Stars, forks and watchers summed over repos, as of one daily snapshot. */
+export interface PopularityDay {
+  day: string;
+  stars: number;
+  forks: number;
+  watchers: number;
+}
+
 export interface TrafficStore {
-  /** Stores per-day counts; a day already stored is overwritten with the newer numbers. */
+  /**
+   * Stores per-day counts. A day already stored keeps the highest count seen:
+   * GitHub reports the oldest day of its 14-day window only in part, so a later
+   * fetch can return less than an earlier one for the same day.
+   */
   upsertDaily(fullName: string, days: TrafficDay[]): Promise<void>;
   /** Replaces the referrers or paths recorded for `fullName` on `day`. */
   replaceSources(fullName: string, day: string, kind: TrafficSourceKind, sources: TrafficSource[]): Promise<void>;
@@ -335,6 +354,12 @@ export interface TrafficStore {
   getTotalsByRepo(days: number, repos?: string[]): Promise<(Omit<TrafficDay, 'day'> & { full_name: string })[]>;
   /** The most recently recorded referrers or paths of a repo, busiest first. */
   getSources(fullName: string, kind: TrafficSourceKind): Promise<{ day: string | null; sources: TrafficSource[] }>;
+  /** Replaces the whole star history of a repo (one transaction). */
+  replaceStarHistory(fullName: string, days: StarDay[]): Promise<void>;
+  /** Star history per repo, oldest day first; only days with new stars. */
+  getStarHistory(repos?: string[]): Promise<(StarDay & { full_name: string })[]>;
+  /** Stars, forks and watchers summed over repos per metrics snapshot date, over the last `days` days. */
+  getPopularityHistory(days: number, repos?: string[]): Promise<PopularityDay[]>;
 }
 
 // ── Whole-storage operations ────────────────────────

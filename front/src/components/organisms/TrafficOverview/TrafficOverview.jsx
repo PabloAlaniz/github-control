@@ -32,6 +32,8 @@ export function TrafficOverview({ days, repos: only }) {
 
     const { totals, repos } = summary;
     const busiest = Math.max(...repos.map((r) => r.views), 1);
+    // Every synced repo gets a row, even with no views: say how many actually had visitors.
+    const viewed = repos.filter((r) => r.views > 0).length;
 
     return (
         <Card className="p-6" aria-label="Traffic overview">
@@ -80,7 +82,9 @@ export function TrafficOverview({ days, repos: only }) {
                 </tbody>
             </table>
             {repos.length > TOP_REPOS && (
-                <Text variant="muted" className="mt-3">Showing the {TOP_REPOS} most viewed of {repos.length} repositories.</Text>
+                <Text variant="muted" className="mt-3">
+                    Showing the {TOP_REPOS} most viewed of {repos.length} repositories ({viewed} with views).
+                </Text>
             )}
         </Card>
     );

@@ -12,3 +12,4 @@ export * from './BulkActionBar';
 export * from './AiSummaryModal';
 export * from './TrafficPanel';
 export * from './TrafficOverview';
+export * from './TrafficTrend';

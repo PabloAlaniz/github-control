@@ -16,7 +16,7 @@
 - **Dependency inventory** (npm, PyPI, Go, Cargo, RubyGems, Maven, NuGet): which repos use each package and at what version, declared and resolved from lockfiles, diverging major versions, runtimes past their end of life, and a finder that tells you every repo a package is in, even as a transitive dependency.
 - **Known vulnerabilities** (opt-in): the versions your lockfiles pin, looked up in the OSV database, with the fix and the repos affected.
 - **Organize your way**: groups with colors, priorities (high / medium / low / paused), status, notes, next action and blockers, with bulk actions.
-- **Traffic history**: GitHub only keeps 14 days of views, clones, referrers and popular paths; every sync saves them, so your history keeps growing.
+- **Traffic history**: GitHub only keeps 14 days of views, clones, referrers and popular paths; every sync saves them, so your history keeps growing. The metrics page charts how views, unique visitors, clones, unique cloners, stars, forks and watchers evolve, with a 7-day average and the change against the previous week; star history goes back to each repo's first star.
 - **History**: a daily snapshot per repo (LOC, files, stars, issues, health) with charts and date-to-date comparison.
 - **Monorepo aware**: detects apps inside a repo and tracks each one's health and coverage.
 - **Services**: the deployed URLs behind your repos, health-checked every 15 minutes (configurable), with uptime, latency and incident history.
