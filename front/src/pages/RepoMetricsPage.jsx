@@ -7,6 +7,7 @@ import { Button } from '../components/atoms/Button';
 import { Select } from '../components/atoms/Select';
 import { ArrowLeft, GitCommit, Star, GitFork, FileText, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { parseLocalDate } from '../lib/formatters';
 import { renderBool } from '../components/organisms/shared/tableHelpers';
 import { CiDailyBars, CiWorkflowTable } from '../components/molecules/RepoSignals';
 import { formatDuration } from '../lib/signals';
@@ -62,7 +63,7 @@ export function RepoMetricsPage() {
 
   const chartData = useMemo(() =>
     snapshots.map(s => ({
-      date: new Date(s.date).toLocaleDateString('es-AR', { day: '2-digit', month: 'short' }),
+      date: parseLocalDate(s.date).toLocaleDateString('es-AR', { day: '2-digit', month: 'short' }),
       loc: s.code.loc,
       files: s.code.fileCount,
       sizeKb: s.code.sizeKb,
@@ -292,7 +293,7 @@ export function RepoMetricsPage() {
                     <tbody className="bg-white divide-y divide-gray-200">
                       {snapshots.slice().reverse().map((s, idx) => (
                         <tr key={idx} className="hover:bg-gray-50/50 transition-colors">
-                          <td className="px-4 py-3 text-sm text-gray-900">{new Date(s.date).toLocaleDateString()}</td>
+                          <td className="px-4 py-3 text-sm text-gray-900">{parseLocalDate(s.date).toLocaleDateString()}</td>
                           <td className="px-4 py-3 text-sm text-right text-gray-900">{s.code.loc.toLocaleString()}</td>
                           <td className="px-4 py-3 text-sm text-right text-gray-900">{s.code.fileCount.toLocaleString()}</td>
                           <td className="px-4 py-3 text-sm text-right text-gray-900">{s.code.sizeKb.toLocaleString()}</td>
