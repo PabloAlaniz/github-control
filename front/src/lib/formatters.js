@@ -22,6 +22,16 @@ export function formatTimeAgo(dateString) {
     return `${years}y ago`;
 }
 
+/**
+ * Parses a calendar date ("YYYY-MM-DD") as local midnight. `new Date("2026-12-02")`
+ * reads it as UTC midnight, which west of UTC shows as the previous day.
+ */
+export function parseLocalDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
+    if (!match) return new Date(value);
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
 export function formatBytes(bytes, decimals = 2) {
     if (!+bytes) return '0 Bytes';
 

@@ -8,12 +8,14 @@ import { ArrowLeft, TrendingUp, BarChart3, GitCommit, Star, GitFork, AlertCircle
 import { useNavigate } from 'react-router-dom';
 import { Badge } from '../components/atoms/Badge';
 import { apiFetch } from '../lib/api';
+import { parseLocalDate } from '../lib/formatters';
 import { TrafficOverview } from '../components/organisms/TrafficOverview';
 import { SidebarPanel } from '../components/organisms/SidebarPanel';
 import { SavedViews } from '../components/molecules/SavedViews';
 import { useGithubData } from '../hooks';
 import { useRepoFilters } from '../hooks/useRepoFilters';
 import { useSavedViews } from '../hooks/useSavedViews';
+import { useFullSync } from '../hooks/useFullSync';
 import { isInboxView } from '../lib/inbox';
 import { cycleGroups, EMPTY_GROUP_FILTER } from '../lib/groupFilter';
 import {
@@ -45,6 +47,9 @@ export function MetricsPage() {
   const [latestSnapshot, setLatestSnapshot] = useState(null);
   const [loading, setLoading] = useState(true);
   const [compareData, setCompareData] = useState([]);
+  const [reloadKey, setReloadKey] = useState(0);
+  // A sync writes today's snapshot; reload the metrics when it finishes.
+  const sync = useFullSync(() => setReloadKey((k) => k + 1));
 
   // Same repo filters as the dashboard, kept in the URL so a view can be shared or saved.
   const {
@@ -119,13 +124,13 @@ export function MetricsPage() {
 
     fetchMetrics();
     return () => { active = false; };
-  }, [timeRange, repoFilter, reposLoading]);
+  }, [timeRange, repoFilter, reposLoading, reloadKey]);
 
   const latest = aggregateData.length > 0 ? aggregateData[aggregateData.length - 1] : null;
   const previous = aggregateData.length > 1 ? aggregateData[aggregateData.length - 2] : null;
 
   const chartData = useMemo(() => aggregateData.map(s => ({
-    date: new Date(s.date).toLocaleDateString('es-AR', { day: '2-digit', month: 'short' }),
+    date: parseLocalDate(s.date).toLocaleDateString('es-AR', { day: '2-digit', month: 'short' }),
     loc: s.code.totalLoc,
     files: s.code.totalFiles,
     repos: s.totalRepos,
@@ -560,7 +565,7 @@ export function MetricsPage() {
                     <tbody className="bg-white divide-y divide-gray-200">
                       {aggregateData.slice(-10).reverse().map((snapshot, idx) => (
                         <tr key={idx} className="hover:bg-gray-50/50 transition-colors">
-                          <td className="px-4 py-3 text-sm text-gray-900">{new Date(snapshot.date).toLocaleDateString()}</td>
+                          <td className="px-4 py-3 text-sm text-gray-900">{parseLocalDate(snapshot.date).toLocaleDateString()}</td>
                           <td className="px-4 py-3 text-sm text-right text-gray-900">{snapshot.totalRepos}</td>
                           <td className="px-4 py-3 text-sm text-right text-gray-900">{snapshot.code.totalLoc.toLocaleString()}</td>
                           <td className="px-4 py-3 text-sm text-right text-gray-900">{snapshot.code.totalFiles.toLocaleString()}</td>
@@ -576,14 +581,27 @@ export function MetricsPage() {
               <TrafficOverview days={timeRange} repos={repoFilter} />
 
               {/* Latest Snapshot Info */}
-              {latestSnapshot && (
-                <Card className="p-4 bg-gray-50">
-                  <Text size="sm" className="text-gray-500">
-                    Latest snapshot: {new Date(latestSnapshot).toLocaleDateString()} at{' '}
-                    {new Date(latestSnapshot).toLocaleTimeString()}
-                  </Text>
-                </Card>
-              )}
+              <Card className="p-4 bg-gray-50">
+                <Text size="sm" className="text-gray-500">
+                  {latestSnapshot
+                    ? `Latest snapshot: ${parseLocalDate(latestSnapshot).toLocaleDateString()}`
+                    : 'No snapshots yet'}
+                  {' · '}
+                  <button
+                    type="button"
+                    onClick={sync.start}
+                    disabled={sync.running}
+                    className="text-blue-600 hover:underline disabled:text-gray-400 disabled:no-underline disabled:cursor-default"
+                  >
+                    {sync.running
+                      ? (sync.progress?.phase === 'syncing' && sync.progress.total > 0
+                        ? `Syncing… ${sync.progress.done}/${sync.progress.total}`
+                        : 'Syncing…')
+                      : 'Sync now'}
+                  </button>
+                  {sync.error && <span className="ml-2 text-red-600">{sync.error}</span>}
+                </Text>
+              </Card>
             </>
           )}
         </div>

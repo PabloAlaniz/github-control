@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { formatTimeAgo, formatBytes, getLanguageColor, daysSinceLastCommit, isStale } from '@/lib/formatters';
+import { formatTimeAgo, formatBytes, getLanguageColor, daysSinceLastCommit, isStale, parseLocalDate } from '@/lib/formatters';
 
 describe('formatters', () => {
     describe('formatTimeAgo', () => {
@@ -103,4 +103,15 @@ describe('formatters', () => {
             expect(isStale({ lastCommitAt: old })).toBe(false);
         });
     });
+});
+
+describe('parseLocalDate', () => {
+  it('reads a calendar date as local midnight, not UTC', () => {
+    const date = parseLocalDate('2026-12-02');
+    expect([date.getFullYear(), date.getMonth(), date.getDate(), date.getHours()]).toEqual([2026, 11, 2, 0]);
+  });
+
+  it('falls back to Date parsing for full timestamps', () => {
+    expect(parseLocalDate('2026-12-02T21:26:16.035Z').toISOString()).toBe('2026-12-02T21:26:16.035Z');
+  });
 });
