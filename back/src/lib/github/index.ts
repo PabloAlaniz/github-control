@@ -7,5 +7,5 @@ export type { TestingMetadata, DocsQuality, ReadmeSection, ReadmeSections } from
 export { detectAllTestingMetadata, calculateDocsQuality, analyzeReadmeSections, ESSENTIAL_SECTIONS, RECOMMENDED_SECTIONS, isCodeFile, isExcludedPath, CODE_EXTENSIONS, EXCLUDED_DIRS } from './detection';
 export type { DetectedApp } from './apps';
 export { detectRepoApps } from './apps';
-export type { LatestWorkflowRun } from './workflows';
-export { getLatestWorkflowRun, deriveCiStatus } from './workflows';
+export type { BranchCiStatus, CiCheck } from './workflows';
+export { getBranchCiStatus, combineChecks, toCiStatusInput } from './workflows';

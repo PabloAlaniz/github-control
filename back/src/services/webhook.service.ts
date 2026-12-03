@@ -5,6 +5,7 @@
  */
 import type { AppContext } from '../application/context';
 import { planWebhook } from '../lib/github/webhook';
+import { getBranchCiStatus, toCiStatusInput } from '../lib/github/workflows';
 import { isSignalKind, type SignalKind } from '../lib/signals';
 import { evaluateAlertsQuietly } from './alert.service';
 import { syncSignals } from './signal.service';
@@ -29,7 +30,7 @@ export interface WebhookOutcome {
   /** Why nothing was done, when nothing was. */
   reason?: 'ignored_event' | 'unknown_repo';
   repo?: string;
-  ci?: string;
+  ci?: string | null;
   signals?: string[];
 }
 
@@ -39,14 +40,15 @@ export async function handleGithubEvent(ctx: AppContext, event: string, payload:
   // Only repos the dashboard tracks: an organization webhook also delivers for the others.
   if (!(await ctx.storage.repos.getRepo(plan.repo))) return { handled: false, reason: 'unknown_repo', repo: plan.repo };
 
-  if (plan.ci) await ctx.storage.health.updateCiStatus(plan.repo, plan.ci);
+  const [owner, name] = plan.repo.split('/');
+  const ci = plan.ciRefresh ? await getBranchCiStatus(ctx.config, owner, name) : null;
+  if (ci) await ctx.storage.health.updateCiStatus(plan.repo, toCiStatusInput(ci));
 
   const kinds = dueSignals(ctx, plan.repo, plan.signals, now);
   if (kinds.length > 0) {
-    const [owner, name] = plan.repo.split('/');
     await syncSignals(ctx, owner, name, kinds).catch(() => null);
   }
 
   await evaluateAlertsQuietly(ctx);
-  return { handled: true, repo: plan.repo, ...(plan.ci && { ci: plan.ci.ci_status }), signals: kinds };
+  return { handled: true, repo: plan.repo, ...(ci && { ci: ci.ci_status }), signals: kinds };
 }

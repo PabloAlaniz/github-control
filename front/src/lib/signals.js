@@ -14,6 +14,13 @@ export const CI_MIN_RUNS = 5;
 /** Number of unreleased commits from which the chip turns into a warning. */
 export const UNRELEASED_WARN = 20;
 
+const DEPENDABOT_FAILED = ['failure', 'timed_out', 'startup_failure'];
+
+/** True when GitHub's Dependabot Updates job last failed: update pull requests stop arriving. */
+export function dependabotFailing(ci) {
+    return DEPENDABOT_FAILED.includes(ci?.dependabotUpdates?.conclusion);
+}
+
 const SEVERITIES = ['critical', 'high', 'medium', 'low'];
 
 /** Compact chips for the "Signals" column. Each one: { key, label, tone, title }. */
@@ -94,6 +101,16 @@ export function signalChips(repo) {
         });
     }
 
+    if (dependabotFailing(ci)) {
+        const at = ci.dependabotUpdates.at?.slice(0, 10);
+        chips.push({
+            key: 'dependabot-updates',
+            label: 'Dependabot failing',
+            tone: 'warn',
+            title: `Dependabot could not check for updates${at ? ` (last run ${at})` : ''}: no update pull requests until it is fixed`,
+        });
+    }
+
     const cfg = signals.config;
     if (cfg?.applicable && cfg.drift > 0) {
         chips.push({
@@ -142,6 +159,8 @@ export function matchesSignalFilter(repo, filter) {
             if (!ci?.available) return false;
             return ci.flaky > 0 || (ci.counted >= CI_MIN_RUNS && ci.successRate !== null && ci.successRate < 80);
         }
+        case 'dependabot-failing':
+            return dependabotFailing(signals.ci);
         case 'config-drift':
             return !!signals.config?.applicable && signals.config.drift > 0;
         case 'eol-runtime': {
