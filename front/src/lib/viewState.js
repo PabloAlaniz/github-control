@@ -25,7 +25,7 @@ export const DEFAULT_VIEW_STATE = {
 const TABS = ['default', 'testing', 'infrastructure'];
 const STATUSES = ['all', 'active', 'inactive', 'abandoned'];
 const VISIBILITIES = ['all', 'public', 'private'];
-const HEALTH = ['all', 'unchecked', 'needs-ci', 'needs-tests', 'needs-readme', 'needs-roadmap', 'needs-standards', 'security-alerts', 'unreleased', 'branch-cleanup', 'ci-unreliable', 'config-drift', 'eol-runtime', 'paused', 'deleted'];
+const HEALTH = ['all', 'unchecked', 'needs-ci', 'needs-tests', 'needs-readme', 'needs-roadmap', 'needs-standards', 'security-alerts', 'unreleased', 'branch-cleanup', 'ci-unreliable', 'dependabot-failing', 'config-drift', 'eol-runtime', 'paused', 'deleted'];
 const PRIORITIES = ['all', 'high', 'medium', 'low', 'paused', 'none'];
 
 const oneOf = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);

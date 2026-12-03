@@ -61,14 +61,24 @@ describe('webhook signature: GitHub\'s documented example', () => {
 });
 
 describe('what a delivery means', () => {
-  it('takes the CI status of the default branch from a workflow run', () => {
-    expect(planWebhook('workflow_run', run())).toEqual({
-      repo: 'acme/api', signals: ['ci'],
-      ci: { ci_status: 'failure', ci_status_url: 'https://github.com/acme/api/actions/runs/9', ci_status_run_at: '2026-01-01T00:00:00Z' },
-    });
-    expect(planWebhook('workflow_run', run({ status: 'in_progress', conclusion: null }))).toMatchObject({ ci: { ci_status: 'in_progress' }, signals: [] });
-    expect(planWebhook('workflow_run', run({ conclusion: null }))!.ci!.ci_status).toBe('neutral');
+  it('reads the default branch\'s CI status again after a workflow run on it', () => {
+    expect(planWebhook('workflow_run', run())).toEqual({ repo: 'acme/api', ciRefresh: true, signals: ['ci'] });
+    expect(planWebhook('workflow_run', run({ status: 'in_progress', conclusion: null }))).toEqual({ repo: 'acme/api', ciRefresh: true, signals: [] });
     expect(planWebhook('workflow_run', run({ head_branch: 'feature/x' }))).toBeNull();
+  });
+
+  it('does not let runs GitHub starts on its own touch the CI status', () => {
+    // Dependabot Updates: only the ci signal is read again, for its Dependabot indicator.
+    expect(planWebhook('workflow_run', run({ event: 'dynamic' }))).toEqual({ repo: 'acme/api', signals: ['ci'] });
+    expect(planWebhook('workflow_run', run({ event: 'dynamic', status: 'in_progress', conclusion: null }))).toBeNull();
+  });
+
+  it('reads the CI status again when another app\'s checks finish on the default branch', () => {
+    const suite = (extra: Record<string, unknown>) => ({ action: 'completed', repository, check_suite: { head_branch: 'main', app: { slug: 'vercel' }, pull_requests: [], ...extra } });
+    expect(planWebhook('check_suite', suite({}))).toEqual({ repo: 'acme/api', ciRefresh: true, signals: [] });
+    // Actions' suites are already covered by workflow_run.
+    expect(planWebhook('check_suite', suite({ app: { slug: 'github-actions' } }))).toBeNull();
+    expect(planWebhook('check_suite', suite({ head_branch: 'feature/x' }))).toBeNull();
   });
 
   it.each([
@@ -123,7 +133,13 @@ describe('POST /api/webhooks/github', () => {
   });
 
   it('records a failed run at once and opens the alert, without asking for an API key', async () => {
-    octokitRequest.mockResolvedValue({ data: { workflow_runs: [] } });
+    let conclusion = 'failure';
+    octokitRequest.mockImplementation(async (route: string) => {
+      if (route === 'GET /repos/{owner}/{repo}') return { data: { default_branch: 'main' } };
+      if (route.endsWith('/actions/workflows')) return { data: { workflows: [{ id: 1, state: 'active' }] } };
+      if (route.endsWith('/actions/runs')) return { data: { workflow_runs: [{ workflow_id: 1, name: 'CI', event: 'push', status: 'completed', conclusion, html_url: 'https://github.com/acme/api/actions/runs/9', run_started_at: '2026-01-01T00:00:00Z' }] } };
+      return { data: {} };
+    });
     const res = await deliver('workflow_run', run());
     expect(res.status).toBe(202);
     expect(await res.json()).toMatchObject({ ok: true, handled: true, repo: 'acme/api', ci: 'failure' });
@@ -132,6 +148,7 @@ describe('POST /api/webhooks/github', () => {
     expect((await storage.alerts.listAlerts({ status: 'open' })).map((alert) => alert.key)).toEqual(['ci_failing:acme/api']);
 
     // The run that fixes it resolves the alert just as fast.
+    conclusion = 'success';
     await deliver('workflow_run', run({ conclusion: 'success' }));
     expect(await storage.alerts.listAlerts({ status: 'open' })).toEqual([]);
   });

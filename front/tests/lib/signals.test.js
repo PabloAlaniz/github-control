@@ -170,6 +170,19 @@ describe('signals lib', () => {
             expect(matchesSignalFilter(ci({ available: false, flaky: 3 }), 'ci-unreliable')).toBe(false);
             expect(matchesSignalFilter({}, 'ci-unreliable')).toBe(false);
         });
+
+        it('flags a failing Dependabot Updates job apart from CI', () => {
+            const failing = ci({ dependabotUpdates: { conclusion: 'failure', url: 'u', at: '2026-12-01T19:51:51Z' } });
+            const chip = signalChips(failing).find(c => c.key === 'dependabot-updates');
+            expect(chip).toMatchObject({ label: 'Dependabot failing', tone: 'warn' });
+            expect(chip.title).toContain('2026-12-01');
+            expect(matchesSignalFilter(failing, 'dependabot-failing')).toBe(true);
+
+            const passing = ci({ dependabotUpdates: { conclusion: 'success', url: 'u', at: null } });
+            expect(signalChips(passing).map(c => c.key)).not.toContain('dependabot-updates');
+            expect(matchesSignalFilter(passing, 'dependabot-failing')).toBe(false);
+            expect(matchesSignalFilter(ci({}), 'dependabot-failing')).toBe(false);
+        });
     });
 
     describe('formatDuration', () => {

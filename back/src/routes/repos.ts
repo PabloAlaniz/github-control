@@ -3,7 +3,7 @@ import { serviceContext, type HttpEnv } from '../http/context';
 import { archiveRepo } from '../lib/github';
 import { refreshFromGitHub } from '../services/repo-sync.service';
 import { computeHealthScore, repoRowToHealthInput } from '../lib/analyzers/healthScore';
-import { getLatestWorkflowRun, deriveCiStatus } from '../lib/github/workflows';
+import { getBranchCiStatus, toCiStatusInput } from '../lib/github/workflows';
 import { groupSignals } from '../services/signal.service';
 import { resolvePolicy } from '../domain/policy';
 import { activityStatus } from '../domain/repo-activity';
@@ -185,26 +185,15 @@ reposRoutes.delete('/:owner/:repo/blockers', async (c) => {
   return c.json({ success: true });
 });
 
-// Sync CI status (latest workflow run) for a single repo
+// Sync CI status (the default branch's workflows and checks) for a single repo
 reposRoutes.post('/:owner/:repo/ci-status/sync', async (c) => {
   const { owner, repo } = c.req.param();
   const fullName = `${owner}/${repo}`;
   try {
-    const run = await getLatestWorkflowRun(c.env, owner, repo);
-    const status = deriveCiStatus(run);
-    await c.var.storage.health.updateCiStatus(fullName, {
-      ci_status: status,
-      ci_status_url: run?.html_url ?? null,
-      ci_status_run_at: run?.run_at ?? null,
-    });
-    return c.json({
-      ok: true,
-      repo: fullName,
-      ci_status: status,
-      ci_status_url: run?.html_url ?? null,
-      ci_status_run_at: run?.run_at ?? null,
-      run_name: run?.name ?? null,
-    });
+    const ci = await getBranchCiStatus(c.env, owner, repo);
+    if (!ci) return c.json({ error: 'Could not read the CI status from GitHub' }, 502);
+    await c.var.storage.health.updateCiStatus(fullName, toCiStatusInput(ci));
+    return c.json({ ok: true, repo: fullName, ...toCiStatusInput(ci), run_name: ci.name });
   } catch (err: any) {
     return c.json({ error: err.message }, 500);
   }

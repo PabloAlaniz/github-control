@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockGetRepos = vi.fn();
 const mockSyncRepoHealth = vi.fn();
-const mockLatestRun = vi.fn();
+const mockCiStatus = vi.fn();
 
 vi.mock('@back/lib/github', () => ({
   getReposWithMetrics: (...args: any[]) => mockGetRepos(...args),
@@ -25,9 +25,9 @@ vi.mock('@back/services/signal.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@back/services/signal.service')>()),
   syncSignals: (...args: any[]) => mockSignals(...args),
 }));
-vi.mock('@back/lib/github/workflows', () => ({
-  getLatestWorkflowRun: (...args: any[]) => mockLatestRun(...args),
-  deriveCiStatus: (run: any) => (run ? run.conclusion : null),
+vi.mock('@back/lib/github/workflows', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@back/lib/github/workflows')>()),
+  getBranchCiStatus: (...args: any[]) => mockCiStatus(...args),
 }));
 
 import app from '@back/index';
@@ -51,7 +51,7 @@ describe('full sync', () => {
     mockSignals.mockResolvedValue([]);
     mockGrowth.mockResolvedValue({ commits: 0, pullRequests: 0, backfilling: false });
     mockTraffic.mockResolvedValue(true);
-    mockLatestRun.mockResolvedValue({ conclusion: 'success', html_url: 'https://ci/1', run_at: '2026-01-02T03:04:05Z' });
+    mockCiStatus.mockResolvedValue({ ci_status: 'success', ci_status_url: 'https://ci/1', ci_status_run_at: '2026-01-02T03:04:05Z', name: 'CI' });
   });
 
   it('refreshes the list, then syncs health and CI status of every active repo', async () => {
@@ -172,7 +172,7 @@ describe('sync routes', () => {
     vi.clearAllMocks();
     mockGetRepos.mockResolvedValue([gh('a')]);
     mockSyncRepoHealth.mockResolvedValue({});
-    mockLatestRun.mockResolvedValue(null);
+    mockCiStatus.mockResolvedValue(null);
     mockTraffic.mockResolvedValue(false);
   });
 

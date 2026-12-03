@@ -72,6 +72,7 @@ function RepoFilters({ filters, onFilterChange, languages, healthFilter, onHealt
                     <option value="unreleased">Unreleased Commits</option>
                     <option value="branch-cleanup">Branch Cleanup</option>
                     <option value="ci-unreliable">Unreliable CI</option>
+                    <option value="dependabot-failing">Dependabot Failing</option>
                     <option value="config-drift">Settings Drift</option>
                     <option value="eol-runtime">EOL Runtime</option>
                     <option value="paused">Paused</option>

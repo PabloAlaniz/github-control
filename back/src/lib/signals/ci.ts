@@ -109,7 +109,28 @@ export function analyzeRuns(runs: RunInput[], now: number = Date.now()) {
 
 const SAMPLE_SIZE = 100;
 
-/** CI reliability and cost over the repo's last 100 workflow runs. */
+/** GitHub's own Dependabot job (`dynamic/dependabot/dependabot-updates`). */
+const isDependabotUpdates = (run: any) => String(run.path ?? '').startsWith('dynamic/dependabot/') || run.name === 'Dependabot Updates';
+
+/**
+ * The latest Dependabot Updates run on the default branch, or null. When it fails,
+ * Dependabot stops opening update pull requests, security fixes included.
+ */
+export function latestDependabotUpdates(rawRuns: any[]) {
+  const run = rawRuns.find(isDependabotUpdates);
+  if (!run) return null;
+  return {
+    conclusion: run.status === 'completed' ? run.conclusion ?? null : run.status ?? null,
+    url: run.html_url ?? null,
+    at: run.run_started_at ?? run.created_at ?? null,
+  };
+}
+
+/**
+ * CI reliability and cost over the repo's last 100 workflow runs. Runs GitHub
+ * starts on its own (event `dynamic`: Dependabot Updates, CodeQL default setup)
+ * are left out of the metrics; a failing Dependabot is reported apart.
+ */
 export const collectCi: SignalCollector = async ({ octokit, owner, repo }) => {
   let rawRuns: any[] = [];
   try {
@@ -120,7 +141,7 @@ export const collectCi: SignalCollector = async ({ octokit, owner, repo }) => {
     return { available: false };
   }
 
-  const runs: RunInput[] = rawRuns.map(r => ({
+  const runs: RunInput[] = rawRuns.filter(r => r.event !== 'dynamic').map(r => ({
     workflowId: r.workflow_id,
     name: r.name ?? r.path ?? 'workflow',
     status: r.status ?? null,
@@ -132,5 +153,10 @@ export const collectCi: SignalCollector = async ({ octokit, owner, repo }) => {
     url: r.html_url ?? null,
   }));
 
-  return { available: true, ...analyzeRuns(runs), truncated: rawRuns.length === SAMPLE_SIZE };
+  return {
+    available: true,
+    ...analyzeRuns(runs),
+    truncated: rawRuns.length === SAMPLE_SIZE,
+    dependabotUpdates: latestDependabotUpdates(rawRuns),
+  };
 };

@@ -7,7 +7,7 @@
  * One sync runs at a time per process; callers get the run in progress.
  */
 import type { AppContext } from '../application/context';
-import { deriveCiStatus, getLatestWorkflowRun } from '../lib/github/workflows';
+import { getBranchCiStatus, toCiStatusInput } from '../lib/github/workflows';
 import { syncRepoHealth } from './health-sync.service';
 import { refreshFromGitHub } from './repo-sync.service';
 import { syncRepoStars, syncRepoTraffic } from './traffic.service';
@@ -76,12 +76,9 @@ export async function runFullSync(ctx: AppContext, options: SyncOptions = {}): P
       const [owner, name] = fullName.split('/');
       try {
         await syncRepoHealth(ctx, owner, name, actor);
-        const run = await getLatestWorkflowRun(ctx.config, owner, name);
-        await ctx.storage.health.updateCiStatus(fullName, {
-          ci_status: deriveCiStatus(run),
-          ci_status_url: run?.html_url ?? null,
-          ci_status_run_at: run?.run_at ?? null,
-        });
+        // A status GitHub could not be read for keeps what it had.
+        const ci = await getBranchCiStatus(ctx.config, owner, name);
+        if (ci) await ctx.storage.health.updateCiStatus(fullName, toCiStatusInput(ci));
         // Traffic needs push access; repos without it are simply skipped.
         await syncRepoTraffic(ctx, owner, name).catch(() => false);
         // Star history for the trend charts; a repo it fails for keeps what it had.

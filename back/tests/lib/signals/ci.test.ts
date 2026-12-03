@@ -123,6 +123,25 @@ describe('collectCi', () => {
     expect(result.workflows.map((w: any) => w.name)).toEqual(['CI', 'workflow']);
   });
 
+  it('leaves runs GitHub starts on its own out of the metrics and reports Dependabot apart', async () => {
+    const list = vi.fn().mockResolvedValue({ data: { workflow_runs: [
+      { workflow_id: 50, name: 'Dependabot Updates', path: 'dynamic/dependabot/dependabot-updates', event: 'dynamic', status: 'completed', conclusion: 'failure', run_started_at: at(1), head_sha: 'a', html_url: 'dep-1' },
+      { workflow_id: 50, name: 'Dependabot Updates', path: 'dynamic/dependabot/dependabot-updates', event: 'dynamic', status: 'completed', conclusion: 'success', run_started_at: at(2), head_sha: 'a', html_url: 'dep-2' },
+      { workflow_id: 9, name: 'CI', event: 'push', status: 'completed', conclusion: 'success', run_started_at: at(3), head_sha: 'a' },
+    ] } });
+
+    const result = await collect(list);
+
+    expect(result).toMatchObject({ sampled: 1, counted: 1, successRate: 100 });
+    expect(result.workflows.map((w: any) => w.name)).toEqual(['CI']);
+    expect(result.dependabotUpdates).toEqual({ conclusion: 'failure', url: 'dep-1', at: at(1) });
+  });
+
+  it('reports no Dependabot run when there is none', async () => {
+    const result = await collect(vi.fn().mockResolvedValue({ data: { workflow_runs: [{ workflow_id: 9, name: 'CI', head_sha: 'a' }] } }));
+    expect(result.dependabotUpdates).toBeNull();
+  });
+
   it('flags a full sample as truncated', async () => {
     const runs = Array.from({ length: 100 }, (_, i) => ({ workflow_id: 1, name: 'CI', status: 'completed', conclusion: 'success', head_sha: `s${i}` }));
     expect((await collect(vi.fn().mockResolvedValue({ data: { workflow_runs: runs } }))).truncated).toBe(true);
