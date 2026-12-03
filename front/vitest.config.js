@@ -21,7 +21,6 @@ export default defineConfig({
     },
     env: {
       NODE_ENV: 'test',
-      VITE_DISABLE_AUTH: '',
     },
   },
   resolve: {

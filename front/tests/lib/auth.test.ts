@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Mock import.meta.env before importing auth module
 vi.stubEnv('VITE_API_URL', '');
 
-const { getToken, setToken, removeToken, isAuthenticated, login, logout } = await import('@/lib/auth');
+const auth = await import('@/lib/auth');
+const { getToken, setToken, removeToken, isAuthenticated, login, logout } = auth;
 
 describe('auth utilities', () => {
     beforeEach(() => {
@@ -51,6 +52,25 @@ describe('auth utilities', () => {
             const fakeJwt = `header.${btoa(JSON.stringify(payload))}.signature`;
             setToken(fakeJwt);
             expect(isAuthenticated()).toBe(true);
+        });
+    });
+
+    describe('server-controlled sign-in', () => {
+        afterEach(() => auth.setAuthDisabled(false));
+
+        it('counts as signed in when the server has sign-in turned off', () => {
+            auth.setAuthDisabled(true);
+            expect(auth.isAuthDisabled()).toBe(true);
+            expect(auth.isAuthenticated()).toBe(true);
+        });
+
+        it('tells listeners when the session is refused, until they unsubscribe', () => {
+            const listener = vi.fn();
+            const unsubscribe = auth.onUnauthorized(listener);
+            auth.notifyUnauthorized();
+            unsubscribe();
+            auth.notifyUnauthorized();
+            expect(listener).toHaveBeenCalledTimes(1);
         });
     });
 

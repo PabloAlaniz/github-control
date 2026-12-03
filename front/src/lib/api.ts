@@ -1,4 +1,4 @@
-import { getToken, removeToken } from './auth';
+import { getToken, removeToken, isAuthDisabled, notifyUnauthorized } from './auth';
 import { getDemo, notifyDemoBlocked } from './demo';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
@@ -15,8 +15,10 @@ export function apiFetch(path: string, options: RequestInit = {}): Promise<Respo
   }
 
   return fetch(`${API_BASE}${path}`, { ...options, headers }).then((res) => {
-    if (res.status === 401 && jwt) {
-      removeToken();
+    // The server refused the session: drop it and send the visitor to sign in.
+    if (res.status === 401 && !isAuthDisabled()) {
+      if (jwt) removeToken();
+      notifyUnauthorized();
     }
     // A demo instance refuses whatever needs GitHub; the banner explains why.
     if (res.status === 403 && getDemo()) notifyDemoBlocked();

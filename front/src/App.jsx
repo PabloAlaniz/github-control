@@ -5,7 +5,7 @@ import { SetupPage } from './pages/SetupPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ProtectedRoute } from './components/templates/ProtectedRoute';
 import { fetchSetupStatus } from './lib/setup';
-import { isAuthenticated, setAuthDisabled } from './lib/auth';
+import { isAuthenticated, setAuthDisabled, onUnauthorized } from './lib/auth';
 import { AppNav } from './components/organisms/AppNav';
 import { setDemo } from './lib/demo';
 import { DemoBanner } from './components/molecules/DemoBanner';
@@ -39,11 +39,26 @@ function useSetupRedirect() {
   }, []);
 }
 
+/** Sends the visitor to sign in when the server refuses their session (expired or missing). */
+function useUnauthorizedRedirect() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const latestLocation = useRef(location);
+  latestLocation.current = location;
+
+  useEffect(() => onUnauthorized(() => {
+    const { pathname, search } = latestLocation.current;
+    if (BARE_PATHS.includes(pathname)) return;
+    navigate('/login', { replace: true, state: { from: pathname + search } });
+  }), [navigate]);
+}
+
 /** Pages that stand alone: before signing in, and the public status page. */
 const BARE_PATHS = ['/login', '/setup', '/status'];
 
 function App() {
   useSetupRedirect();
+  useUnauthorizedRedirect();
   const { pathname } = useLocation();
   // The shell (navigation) wraps every page a signed-in person uses.
   const shell = !BARE_PATHS.includes(pathname) && isAuthenticated();
