@@ -13,3 +13,4 @@ export * from './MenuItem';
 export * from './StatusDot';
 export * from './CiStatusBadge';
 export * from './TrendIndicator';
+export * from './RepoLink';

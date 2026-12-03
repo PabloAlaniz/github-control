@@ -220,7 +220,8 @@ describe('DependenciesPage', () => {
             expect(screen.getByRole('link', { name: 'GHSA-0' })).toHaveAttribute('href', 'https://osv.dev/vulnerability/GHSA-0');
             expect(screen.getByRole('link', { name: 'CVE-2025-1' })).toBeInTheDocument();
             expect(screen.getByText('no fix known')).toBeInTheDocument();
-            expect(screen.getByText('me/a, me/b')).toBeInTheDocument();
+            expect(within(table()).getAllByRole('link', { name: 'Open me/a on GitHub' })[0]).toHaveAttribute('href', 'https://github.com/me/a');
+            expect(within(table()).getAllByRole('link', { name: 'Open me/b on GitHub' })[0]).toHaveAttribute('href', 'https://github.com/me/b');
             expect(screen.getByText(/Too many findings to list in full for: me\/a/)).toBeInTheDocument();
             expect(within(table()).getAllByRole('row')).toHaveLength(16);
 

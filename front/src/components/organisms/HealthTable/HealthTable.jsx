@@ -6,6 +6,7 @@ import { Badge } from '../../atoms/Badge';
 import { Text } from '../../atoms/Text';
 import { Button } from '../../atoms/Button';
 import { ExternalLink } from '../../atoms/ExternalLink';
+import { RepoLink } from '../../atoms/RepoLink';
 import { cn } from '../../../lib/utils';
 import { ArrowUp, ArrowDown, CheckCircle, XCircle, HelpCircle, RefreshCw, Trash2, ChevronRight, ChevronDown, TrendingUp } from 'lucide-react';
 import { getLanguageColor, daysSinceLastCommit, isStale } from '../../../lib/formatters';
@@ -738,13 +739,13 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
                                         </button>
                                         <div className="flex flex-col">
                                             <div className="flex items-center gap-1.5">
-                                                <ExternalLink
-                                                    href={`https://github.com/${repo.fullName}`}
+                                                <span
                                                     className={cn(
-                                                        "text-sm font-medium hover:underline",
-                                                        repo.isDeleted ? "line-through text-gray-500" : "text-gray-900 hover:text-blue-600"
+                                                        "text-sm font-medium",
+                                                        repo.isDeleted ? "line-through text-gray-500" : "text-gray-900"
                                                     )}
-                                                >{repo.name}</ExternalLink>
+                                                >{repo.name}</span>
+                                                <RepoLink fullName={repo.fullName} />
                                                 <button
                                                     onClick={() => navigate(`/metrics/${repo.fullName}`)}
                                                     className="text-gray-400 hover:text-blue-600 flex-shrink-0"
