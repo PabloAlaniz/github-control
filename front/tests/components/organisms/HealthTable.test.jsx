@@ -113,10 +113,11 @@ describe('HealthTable', () => {
         expect(queryByText('Repo B')).not.toBeInTheDocument();
     });
 
-    it('links repo name to GitHub', () => {
+    it('puts a GitHub link next to the repo name, not on it', () => {
         render(<HealthTable repos={mockRepos} />);
 
-        const repoALink = screen.getByText('Repo A').closest('a');
+        expect(screen.getByText('Repo A').closest('a')).toBeNull();
+        const repoALink = screen.getByRole('link', { name: 'Open user/Repo A on GitHub' });
         expect(repoALink).toHaveAttribute('href', 'https://github.com/user/Repo A');
         expect(repoALink).toHaveAttribute('target', '_blank');
     });

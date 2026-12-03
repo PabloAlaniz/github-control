@@ -8,6 +8,7 @@ import { Text } from '../components/atoms/Text';
 import { Button } from '../components/atoms/Button';
 import { Select } from '../components/atoms/Select';
 import { Checkbox } from '../components/atoms/Checkbox';
+import { RepoLink } from '../components/atoms/RepoLink';
 import { SearchInput } from '../components/molecules/SearchInput';
 import { ErrorState } from '../components/molecules/ErrorState';
 import { apiFetch } from '../lib/api';
@@ -50,7 +51,7 @@ function RuntimeTable({ runtimes }) {
                 <tbody className="divide-y divide-gray-100">
                     {runtimes.map(rt => (
                         <tr key={`${rt.repo}:${rt.name}`}>
-                            <td className="px-4 py-2 text-gray-900">{rt.repo}</td>
+                            <td className="px-4 py-2 text-gray-900"><span className="inline-flex items-center gap-1">{rt.repo}<RepoLink fullName={rt.repo} /></span></td>
                             <td className="px-4 py-2 text-gray-700">{rt.name}</td>
                             <td className="px-4 py-2 font-mono text-xs text-gray-700" title={rt.source}>{rt.version}</td>
                             <td className="px-4 py-2">
@@ -129,7 +130,7 @@ function PackageFinder() {
                         <tbody className="divide-y divide-gray-100">
                             {result.locations.map((location) => (
                                 <tr key={`${location.repo}:${location.ecosystem}:${location.name}`}>
-                                    <td className="px-4 py-2 text-gray-900">{location.repo}</td>
+                                    <td className="px-4 py-2 text-gray-900"><span className="inline-flex items-center gap-1">{location.repo}<RepoLink fullName={location.repo} /></span></td>
                                     <td className="px-4 py-2 text-gray-700">{location.name} <span className="text-gray-400">· {location.ecosystem}</span></td>
                                     <td className="px-4 py-2 font-mono text-xs text-gray-700">{location.versions.join(', ')}</td>
                                     <td className="px-4 py-2 text-xs">
@@ -233,7 +234,13 @@ function Vulnerabilities() {
                                         <span className="block text-gray-600">{item.summary}</span>
                                     </td>
                                     <td className="px-4 py-2 font-mono text-xs text-gray-700">{item.fixed || <span className="font-sans italic text-gray-400">no fix known</span>}</td>
-                                    <td className="px-4 py-2 text-xs text-gray-700">{item.repos.join(', ')}</td>
+                                    <td className="px-4 py-2 text-xs text-gray-700">
+                                        <div className="flex flex-wrap gap-x-1.5">
+                                            {item.repos.map((repo, i) => (
+                                                <span key={repo} className="inline-flex items-center gap-0.5">{repo}<RepoLink fullName={repo} />{i < item.repos.length - 1 && ','}</span>
+                                            ))}
+                                        </div>
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>
@@ -281,7 +288,7 @@ function PackageRow({ pkg, open, onToggle }) {
                         <ul className="space-y-1">
                             {pkg.usages.map(u => (
                                 <li key={`${u.repo}:${u.manifest}:${u.scope}`} className="flex flex-wrap items-baseline gap-x-3 text-xs">
-                                    <span className="text-gray-900">{u.repo}</span>
+                                    <span className="inline-flex items-center gap-1 self-center text-gray-900">{u.repo}<RepoLink fullName={u.repo} /></span>
                                     <span className="font-mono text-gray-700">{u.version}</span>
                                     {u.resolved?.length > 0 && (
                                         <span className="font-mono text-gray-500" title="Version pinned in the lockfile">→ {u.resolved.join(', ')}</span>

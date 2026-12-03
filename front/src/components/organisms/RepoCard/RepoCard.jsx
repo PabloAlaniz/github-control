@@ -4,7 +4,7 @@ import { Badge } from '../../atoms/Badge';
 import { Text } from '../../atoms/Text';
 import { Button } from '../../atoms/Button';
 import { ColorDot } from '../../atoms/ColorDot';
-import { ExternalLink } from '../../atoms/ExternalLink';
+import { RepoLink } from '../../atoms/RepoLink';
 import { MenuItem } from '../../atoms/MenuItem';
 import { RepoMetric } from '../../molecules/RepoMetric';
 import { Dropdown } from '../../molecules/Dropdown';
@@ -18,7 +18,6 @@ import {
     GitPullRequest,
     FileCode,
     BookOpen,
-    ExternalLink as ExternalLinkIcon,
     MoreVertical,
     Archive,
     CheckCircle,
@@ -62,13 +61,8 @@ export function RepoCard({ repo, groups, onArchive, onSetStatus, onAddToGroup, o
                 <div className="flex justify-between items-start mb-3">
                     <div className="space-y-1 overflow-hidden">
                         <div className="flex items-center gap-2 flex-wrap">
-                            <ExternalLink
-                                href={repo.htmlUrl}
-                                className="font-semibold text-lg text-gray-900 hover:text-blue-600 truncate hover:underline flex items-center gap-1"
-                            >
-                                {repo.name}
-                                <ExternalLinkIcon size={14} className="opacity-0 group-hover:opacity-100 transition-opacity text-gray-400" />
-                            </ExternalLink>
+                            <span className="font-semibold text-lg text-gray-900 truncate">{repo.name}</span>
+                            <RepoLink fullName={repo.fullName} href={repo.htmlUrl} size={14} />
 
                         </div>
                         <div className="flex gap-2 items-center flex-wrap">

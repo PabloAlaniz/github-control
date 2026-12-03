@@ -4,6 +4,7 @@ import { Card } from '../../atoms/Card';
 import { Badge } from '../../atoms/Badge';
 import { Button } from '../../atoms/Button';
 import { ExternalLink } from '../../atoms/ExternalLink';
+import { RepoLink } from '../../atoms/RepoLink';
 import { cn } from '../../../lib/utils';
 import { RefreshCw, CheckCircle, XCircle, HelpCircle, Play } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
@@ -207,13 +208,15 @@ export function TestingTable({ repos, groups = [], healthFilter = 'all', priorit
                                 <td className="px-6 py-4 whitespace-nowrap">
                                     <div className="flex items-center gap-2">
                                         <div className="flex flex-col">
-                                            <ExternalLink
-                                                href={`https://github.com/${repo.fullName}`}
-                                                className={cn(
-                                                    "text-sm font-medium hover:underline",
-                                                    repo.isDeleted ? "line-through text-gray-500" : "text-gray-900 hover:text-blue-600"
-                                                )}
-                                            >{repo.name}</ExternalLink>
+                                            <div className="flex items-center gap-1.5">
+                                                <span
+                                                    className={cn(
+                                                        "text-sm font-medium",
+                                                        repo.isDeleted ? "line-through text-gray-500" : "text-gray-900"
+                                                    )}
+                                                >{repo.name}</span>
+                                                <RepoLink fullName={repo.fullName} />
+                                            </div>
                                             <span className="text-xs text-gray-500">{repo.owner?.login}</span>
                                         </div>
                                         {repo.isArchived && <Badge variant="secondary">Archived</Badge>}
