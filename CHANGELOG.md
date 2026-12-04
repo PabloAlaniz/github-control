@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.4.0](https://github.com/PabloAlaniz/github-control/compare/v0.3.1...v0.4.0) (2026-12-04)
+
+
+### Features
+
+* choose the accounts to sync with checkboxes ([#25](https://github.com/PabloAlaniz/github-control/issues/25)) ([a7c532f](https://github.com/PabloAlaniz/github-control/commit/a7c532fe4178443d8a65ecfeb1f0e8df25c7d050))
+* compute repo activity status from configurable policy thresholds ([#33](https://github.com/PabloAlaniz/github-control/issues/33)) ([356fd22](https://github.com/PabloAlaniz/github-control/commit/356fd2231f802a3f2c7c16a9b9f01cbd72c7b3fb))
+* exact, incremental line counts in a background job ([#40](https://github.com/PabloAlaniz/github-control/issues/40)) ([a7a2f1a](https://github.com/PabloAlaniz/github-control/commit/a7a2f1a6e50fddf693febcabbe2acfc175e95a78))
+* GitHub link icon next to repo names ([#37](https://github.com/PabloAlaniz/github-control/issues/37)) ([ca71209](https://github.com/PabloAlaniz/github-control/commit/ca71209f47734e25e10c7c0a19a99a3e7553123d))
+* grade docs quality by README sections instead of length ([#31](https://github.com/PabloAlaniz/github-control/issues/31)) ([ea21f60](https://github.com/PabloAlaniz/github-control/commit/ea21f60b5c16c4ab784bce5ca643c3a3dc8de8fa))
+* growth page with AI authorship across repos ([#34](https://github.com/PabloAlaniz/github-control/issues/34)) ([630c45f](https://github.com/PabloAlaniz/github-control/commit/630c45f357aeabf75f698f535cff6a4c16293023))
+* repo filters on the metrics page; drop the sidebar sort ([#32](https://github.com/PabloAlaniz/github-control/issues/32)) ([f115b23](https://github.com/PabloAlaniz/github-control/commit/f115b236cc373a79eb3a92ff907f4284eb8032ad))
+* traffic and popularity evolution over time ([#35](https://github.com/PabloAlaniz/github-control/issues/35)) ([964437c](https://github.com/PabloAlaniz/github-control/commit/964437cffc31e18ce19488342686da6d26eeb491))
+* turn the setup wizard into steps and check what the token can do ([#30](https://github.com/PabloAlaniz/github-control/issues/30)) ([69fb583](https://github.com/PabloAlaniz/github-control/commit/69fb583b893be9f1e4129566804d102e538fac31))
+
+
+### Bug Fixes
+
+* CI status reflects the repo's own workflows, not GitHub's automatic jobs ([#39](https://github.com/PabloAlaniz/github-control/issues/39)) ([0678fee](https://github.com/PabloAlaniz/github-control/commit/0678feeeadbf06db36aba625d6c39c665c879638))
+* metrics dates shown a day early; sync from the metrics page ([#38](https://github.com/PabloAlaniz/github-control/issues/38)) ([363798e](https://github.com/PabloAlaniz/github-control/commit/363798ec6d48a5080ad63b52beeefc04d8074ee2))
+* send the visitor to sign in when the server refuses the session ([#36](https://github.com/PabloAlaniz/github-control/issues/36)) ([a960a87](https://github.com/PabloAlaniz/github-control/commit/a960a87a06f667eb1971929602e622ee78cccdb7))
+
 ## [0.3.1](https://github.com/PabloAlaniz/github-control/compare/v0.3.0...v0.3.1) (2026-11-25)
 
 
