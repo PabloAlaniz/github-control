@@ -70,3 +70,28 @@ export function isStale(repo) {
     if (daysSinceLastCommit(repo) === null) return false;
     return repo.activityStatus === 'inactive' || repo.activityStatus === 'abandoned';
 }
+
+const LINE_CLASSES = { code: 'code', data: 'data', docs: 'docs', generated: 'generated', vendored: 'vendored' };
+
+/**
+ * What a LOC figure is made of, for a tooltip: code lines per language, then
+ * every line by kind of file. Empty when the item has not been counted yet.
+ */
+export function describeLines(item) {
+    const breakdown = item?.locBreakdown;
+    if (!breakdown?.languages) return '';
+    const n = (value) => Number(value ?? 0).toLocaleString();
+    const languages = Object.entries(breakdown.languages)
+        .filter(([, l]) => l.code > 0)
+        .sort(([, a], [, b]) => b.code - a.code)
+        .slice(0, 6)
+        .map(([name, l]) => `${name} ${n(l.code)}`);
+    const classes = Object.entries(breakdown.classes ?? {})
+        .filter(([, lines]) => lines > 0)
+        .sort(([, a], [, b]) => b - a)
+        .map(([kind, lines]) => `${LINE_CLASSES[kind] ?? kind} ${n(lines)}`);
+    return [
+        `Code lines (no blanks or comments): ${n(item.loc)}${languages.length ? ` — ${languages.join(', ')}` : ''}`,
+        item.totalLines != null ? `All lines: ${n(item.totalLines)}${classes.length ? ` — ${classes.join(', ')}` : ''}` : null,
+    ].filter(Boolean).join('\n');
+}

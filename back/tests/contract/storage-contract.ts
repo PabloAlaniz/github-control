@@ -40,7 +40,7 @@ export function ghRepo(name: string, extra: Record<string, unknown> = {}) {
 function snapshotInput(repoId: number, fullName: string, extra: Partial<SnapshotInput['code']> = {}): SnapshotInput {
   return {
     repoId, fullName,
-    code: { sizeKb: 100, fileCount: 10, loc: 1000, ...extra },
+    code: { sizeKb: 100, fileCount: 10, loc: 1000, totalLines: null, method: null, ...extra },
     github: { stars: 5, forks: 1, watchers: 2, subscribersCount: 2, openIssues: 3 },
     health: {
       hasCi: true, hasTests: false, hasReadme: true, readmeLines: 40,
@@ -330,7 +330,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
           size: 512, default_branch: 'trunk', topics: ['cli'],
           license: { key: 'mit', name: 'MIT License' }, homepage: 'https://a.example.com',
           fork: true, parent: { full_name: 'up/a' }, has_issues: true, subscribers_count: 7,
-        }, 4321, 55);
+        }, 'tree-1');
 
         const repo = json(await s.repos.getRepo('acme/a'));
         expect(repo).toMatchObject({
@@ -342,7 +342,8 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
           is_fork: true, parent_repo: 'up/a', has_issues: true, has_wiki: null,
           subscribers_count: 7, is_template: false,
           has_unit_tests: true, has_lint_config: true, test_framework: 'vitest', e2e_framework: null,
-          loc: 4321, file_count: 55, deep_analysis_status: 'completed',
+          // Lines are the line counter's: the sync records the tree it saw and leaves them alone.
+          tree_sha: 'tree-1', loc: null, file_count: null, deep_analysis_status: 'completed',
         });
         expect(isIsoTimestamp(repo.last_health_check)).toBe(true);
         expect(isIsoTimestamp(repo.last_docs_check)).toBe(true);
@@ -462,7 +463,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
 
         const health = {
           hasCi: true, hasTests: true, hasReadme: false, readmeLines: 0,
-          loc: 500, fileCount: 9, stack: null, docsQuality: 'missing',
+          stack: null, docsQuality: 'missing',
         };
         await s.apps.updateAppHealth('acme-mono-web', health);
         await s.apps.updateAppHealth('acme-mono-api', { ...health, stack: 'go', docsMissing: ['usage'] }, {
@@ -472,7 +473,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         });
         const web = json(await s.apps.getApp('acme-mono-web'));
         expect(web).toMatchObject({
-          has_ci: true, has_readme: false, loc: 500, file_count: 9, stack: 'node',
+          has_ci: true, has_readme: false, loc: 10, file_count: null, stack: 'node',
           docs_quality: 'missing', has_unit_tests: null,
         });
         expect(isIsoTimestamp(web.last_health_check)).toBe(true);
@@ -506,11 +507,11 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         expect(await s.metrics.getLatestSnapshotDate()).toBeNull();
 
         await s.metrics.upsertSnapshot(snapshotInput(id, 'acme/a'));
-        await s.metrics.upsertSnapshot(snapshotInput(id, 'acme/a', { loc: 2000 }));
+        await s.metrics.upsertSnapshot(snapshotInput(id, 'acme/a', { loc: 2000, totalLines: 5000, method: 'lines-v1' }));
 
         expect(await s.metrics.getLatestSnapshotDate()).toBe(today());
         expect(json(await s.metrics.getRepoMetrics('acme/a', 30))).toEqual([{
-          snapshot_date: today(), repo_size_kb: 100, file_count: 10, loc: 2000,
+          snapshot_date: today(), repo_size_kb: 100, file_count: 10, loc: 2000, total_lines: 5000, loc_method: 'lines-v1',
           stars: 5, forks: 1, watchers: 2, subscribers_count: 2, open_issues: 3,
           has_ci: true, has_tests: false, has_readme: true, readme_lines: 40,
           docs_quality: 'good', docs_file_count: 2,
@@ -547,7 +548,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         const days = json(await s.metrics.getAggregate(30));
         expect(days.map((d: any) => d.snapshot_date)).toEqual([daysAgo(10), today()]);
         expect(days[1]).toEqual({
-          snapshot_date: today(), total_repos: 2, total_loc: 350, total_files: 25, total_size_kb: null,
+          snapshot_date: today(), total_repos: 2, total_loc: 350, total_files: 25, total_lines: null, total_size_kb: null,
           total_stars: 4, total_forks: 0, total_open_issues: 1,
           repos_with_ci: 2, repos_with_tests: 1, repos_with_readme: 2,
           repos_docs_excellent: 0, repos_docs_good: 1, repos_docs_needs_work: 0, repos_docs_missing: 1,
@@ -586,11 +587,102 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
           .map((c: any) => [c.full_name, c.loc_delta])).toEqual([['acme/a', 150], ['acme/b', 50]]);
         expect(await s.metrics.compareSnapshots(daysAgo(10), today(), [])).toEqual([]);
         expect(changes[1]).toEqual({
-          full_name: 'acme/a', loc_delta: 150, file_count_delta: 8, repo_size_kb_delta: 0,
+          full_name: 'acme/a', loc_delta: 150, file_count_delta: 8, total_lines_delta: 0, repo_size_kb_delta: 0,
           stars_delta: 2, forks_delta: 0, open_issues_delta: -3,
-          current_loc: 300, current_file_count: 20, current_stars: 4, from_loc: 150,
+          current_loc: 300, current_file_count: 20, current_total_lines: null, current_stars: 4, from_loc: 150,
           is_new: false, is_removed: false,
         });
+      });
+
+      it('gives no line delta between snapshots counted differently', async () => {
+        const base = { has_ci: true, has_tests: true, has_readme: true, docs_quality: 'good', is_archived: false };
+        s = await harness.fresh([
+          // Counted the old way (no method), then by the line counter.
+          { repo_id: 1, full_name: 'acme/a', snapshot_date: daysAgo(40), loc: 5000, file_count: 90, stars: 1, open_issues: 0, ...base },
+          { repo_id: 1, full_name: 'acme/a', snapshot_date: today(), loc: 300, file_count: 20, total_lines: 900, loc_method: 'lines-v1', stars: 4, open_issues: 0, ...base },
+          { repo_id: 2, full_name: 'acme/b', snapshot_date: daysAgo(40), loc: 10, file_count: 1, total_lines: 15, loc_method: 'lines-v1', stars: 0, open_issues: 0, ...base },
+          { repo_id: 2, full_name: 'acme/b', snapshot_date: today(), loc: 12, file_count: 1, total_lines: 20, loc_method: 'lines-v1', stars: 0, open_issues: 0, ...base },
+        ]);
+
+        expect(json(await s.metrics.getBulkTrends(30)).map((t: any) => [t.full_name, t.loc_delta, t.stars_delta])).toEqual([
+          ['acme/a', null, 3], ['acme/b', 2, 0],
+        ]);
+        const changes = json(await s.metrics.compareSnapshots(daysAgo(40), today()));
+        expect(changes.map((c: any) => [c.full_name, c.loc_delta, c.file_count_delta, c.total_lines_delta, c.stars_delta])).toEqual([
+          ['acme/b', 2, 0, 5, 0],
+          ['acme/a', null, null, null, 3],
+        ]);
+      });
+
+      it('puts fresh line counts on today\'s snapshot only', async () => {
+        await s.repos.refreshFromGitHub([ghRepo('a'), ghRepo('b')]);
+        const { id } = (await s.groups.getRepoId('acme/a'))!;
+        await s.metrics.upsertSnapshot(snapshotInput(id, 'acme/a'));
+
+        await s.metrics.updateSnapshotLines('acme/a', { loc: 42, totalLines: 99, fileCount: 3, method: 'lines-v1' });
+        // No snapshot today: nothing to update.
+        await s.metrics.updateSnapshotLines('acme/b', { loc: 1, totalLines: 1, fileCount: 1, method: 'lines-v1' });
+
+        expect(json(await s.metrics.getSnapshot(today())).map((r: any) => [r.full_name, r.loc, r.total_lines, r.file_count, r.loc_method]))
+          .toEqual([['acme/a', 42, 99, 3, 'lines-v1']]);
+      });
+    });
+
+    // ── Line counts ───────────────────────────────────
+    describe('line counts', () => {
+      const blob = (sha: string, syntax: string, lines: number) => ({
+        sha, syntax, lines, code: lines - 1, comments: 1, blanks: 0,
+      });
+
+      it('caches counts by blob and syntax, keeping the first count of each', async () => {
+        await s.loc.putBlobCounts([blob('aaa', 'c', 10), blob('aaa', 'plain', 10), blob('bbb', 'hash', 4)]);
+        await s.loc.putBlobCounts([blob('aaa', 'c', 999), blob('ccc', 'c', 2)]);
+        await s.loc.putBlobCounts([]);
+
+        const found = json(await s.loc.getBlobCounts(['aaa', 'ccc', 'zzz']))
+          .sort((a: any, b: any) => `${a.sha}${a.syntax}`.localeCompare(`${b.sha}${b.syntax}`));
+        expect(found).toEqual([blob('aaa', 'c', 10), blob('aaa', 'plain', 10), blob('ccc', 'c', 2)]);
+        expect(await s.loc.getBlobCounts([])).toEqual([]);
+      });
+
+      it('looks up many blobs at once', async () => {
+        const many = Array.from({ length: 1200 }, (_, i) => blob(`sha${i}`, 'c', i + 1));
+        await s.loc.putBlobCounts(many);
+        expect((await s.loc.getBlobCounts(many.map((b) => b.sha))).length).toBe(1200);
+      });
+
+      it('lists repos never counted or whose tree changed, and stores their totals', async () => {
+        await s.repos.refreshFromGitHub([ghRepo('a'), ghRepo('b'), ghRepo('gone')]);
+        await s.apps.upsertApp({
+          repo_full_name: 'acme/a', app_path: 'apps/web', app_name: 'web', slug: 'acme-a-web',
+          stack: 'node', detection_source: 'manual',
+        });
+        expect(json(await s.loc.listPending()).map((r: any) => r.full_name)).toEqual(['acme/a', 'acme/b', 'acme/gone']);
+
+        const totals = { loc: 120, totalLines: 400, fileCount: 7, breakdown: { languages: { TypeScript: { files: 7 } } } };
+        await s.loc.saveRepoLines('acme/a', 'tree-1', totals);
+        await s.loc.saveAppLines('acme-a-web', { ...totals, loc: 20 });
+        await s.loc.saveRepoLines('acme/b', 'tree-b', totals);
+
+        const repo = json(await s.repos.getRepo('acme/a'));
+        expect(repo).toMatchObject({
+          loc: 120, total_lines: 400, file_count: 7, loc_tree_sha: 'tree-1',
+          loc_breakdown: { languages: { TypeScript: { files: 7 } } },
+        });
+        expect(isIsoTimestamp(repo.loc_counted_at)).toBe(true);
+        expect(json(await s.apps.getApp('acme-a-web'))).toMatchObject({
+          loc: 20, total_lines: 400, file_count: 7, loc_breakdown: { languages: { TypeScript: { files: 7 } } },
+        });
+
+        // A sync sees a new tree for acme/a and the same one for acme/b.
+        const health = (tree: string, name: string) => s.health.updateRepoHealth(name, HEALTH, 'node', 'good', { default_branch: 'main' }, tree);
+        await health('tree-2', 'acme/a');
+        await health('tree-b', 'acme/b');
+        await s.repos.refreshFromGitHub([ghRepo('a'), ghRepo('b')]);
+
+        expect(json(await s.loc.listPending())).toEqual([
+          { full_name: 'acme/a', default_branch: 'main', repo_size_kb: null, loc_tree_sha: 'tree-1' },
+        ]);
       });
     });
 
@@ -1136,7 +1228,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         const dump = json(await s.admin.exportAll());
 
         expect(Object.keys(dump).sort()).toEqual([
-          'activity_log', 'alert_channels', 'alerts', 'coverage_reports', 'groups', 'growth_sync_state', 'repo_apps',
+          'activity_log', 'alert_channels', 'alerts', 'blob_line_counts', 'coverage_reports', 'groups', 'growth_sync_state', 'repo_apps',
           'repo_commits', 'repo_groups', 'repo_metrics_history', 'repo_pull_requests', 'repo_signals', 'repo_star_daily',
           'repo_traffic_daily', 'repo_traffic_sources', 'repos', 'saved_views', 'service_checks', 'services',
         ]);

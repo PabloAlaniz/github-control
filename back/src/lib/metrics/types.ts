@@ -5,7 +5,13 @@
 export interface SnapshotInput {
   repoId: number;
   fullName: string;
-  code: { sizeKb: number | null; fileCount: number | null; loc: number | null };
+  code: {
+    sizeKb: number | null; fileCount: number | null; loc: number | null;
+    /** Every line of every counted text file. */
+    totalLines: number | null;
+    /** How `loc` was counted; deltas are only taken between snapshots counted the same way. */
+    method: string | null;
+  };
   github: { stars: number; forks: number; watchers: number; subscribersCount: number; openIssues: number };
   health: {
     hasCi: boolean; hasTests: boolean; hasReadme: boolean; readmeLines: number;
@@ -19,7 +25,9 @@ export interface SnapshotInput {
 
 // ── API response shapes ──
 
-export interface CodeMetrics { sizeKb: number; fileCount: number; loc: number }
+export interface CodeMetrics {
+  sizeKb: number; fileCount: number; loc: number; totalLines: number | null; method: string | null;
+}
 export interface GithubMetrics { stars: number; forks: number; watchers: number; subscribers: number; openIssues: number }
 export interface HealthMetrics {
   hasCi: boolean; hasTests: boolean; hasReadme: boolean;
@@ -35,8 +43,12 @@ export interface RepoSnapshot {
 
 export interface CompareEntry {
   repo: string;
-  deltas: { loc: number; fileCount: number; sizeKb: number; stars: number; forks: number; openIssues: number };
-  current: { loc: number; fileCount: number; stars: number; fromLoc: number };
+  /** Line deltas are null when the two snapshots counted lines differently. */
+  deltas: {
+    loc: number | null; fileCount: number | null; totalLines: number | null;
+    sizeKb: number; stars: number; forks: number; openIssues: number;
+  };
+  current: { loc: number; fileCount: number; totalLines: number | null; stars: number; fromLoc: number };
   isNew: boolean;
   isRemoved: boolean;
 }

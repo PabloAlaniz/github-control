@@ -130,9 +130,15 @@ The repo settings baseline is one of these settings: `domain/repo-baseline.ts` h
 
 ### Syncing
 
-`services/full-sync.service.ts` refreshes the repo list and then syncs each active repo (health analyzers over the file tree, lines of code from the tarball with an estimate as fallback, daily snapshot, monorepo apps, latest CI run, traffic, signals), a few repos at a time. It only uses the ports, so it works on every storage. The Node server starts it when the data is older than `SYNC_INTERVAL_HOURS`.
+`services/full-sync.service.ts` refreshes the repo list and then syncs each active repo (health analyzers over the file tree, daily snapshot, monorepo apps, latest CI run, traffic, signals), a few repos at a time. It counts no lines: it records the tree it read, and the line counter below recounts what changed. It only uses the ports, so it works on every storage. The Node server starts it when the data is older than `SYNC_INTERVAL_HOURS`.
 
 `back/scripts/unified-sync.ts` (and the Rust clone-based snapshot next to it) is the older, standalone sync that writes to PostgreSQL directly. It remains for Workers deployments, where a full sync does not fit in a request.
+
+### Lines of code
+
+`services/loc-sync.service.ts` counts lines in the background, apart from the sync. Git names every file content by its blob id, and a content always has the same lines, so counts are cached by blob id (and comment syntax) in `blob_line_counts`: a file is counted once ever. To count a repo it reads the tree (one request), looks the blob ids up in the cache and reads only the contents it has not seen, one by one, or through one tarball download when many are new (the first count of a repo). The repos to count are those never counted or whose tree, as the last sync saw it, is not the one counted, so the work survives restarts and a pass that runs out of budget leaves its progress in the cache. The Node server runs a pass every few minutes and after each sync; the Worker cron runs a small one.
+
+`lib/loc` holds the rules, all pure: `languages.ts` (language, kind and comment syntax by file name), `classify.ts` (GitHub Linguist's split: code against data, docs, lockfiles, minified files and what `.gitattributes` marks `linguist-generated`, `linguist-vendored` or `linguist-documentation`), `count.ts` (code, comment and blank lines, tokei-style, minding strings) and `tally.ts` (totals per repo, app, language and kind). A repo gets two figures: `loc`, the code lines of its own source files, and `total_lines`, every line of every counted text file. Snapshots carry the counting method (`loc_method`), and no line delta is taken between snapshots counted differently.
 
 ### Growth history
 

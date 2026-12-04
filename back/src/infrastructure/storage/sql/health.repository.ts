@@ -25,8 +25,7 @@ export async function updateRepoHealth(
     has_discussions?: boolean; subscribers_count?: number;
     is_template?: boolean;
   },
-  loc?: number | null,
-  fileCount?: number | null,
+  treeSha?: string | null,
 ): Promise<void> {
   await db.query(`
     UPDATE repos SET
@@ -41,11 +40,11 @@ export async function updateRepoHealth(
       has_unit_tests = $25, has_integration_tests = $26, has_e2e_tests = $27,
       has_lint_config = $28, has_type_checking = $29, has_security_scan = $30, has_perf_tests = $31,
       test_framework = $32, e2e_framework = $33, lint_tool = $34,
-      loc = $35, file_count = $36,
+      tree_sha = COALESCE($35, tree_sha),
       last_deep_analysis = ${db.dialect.now}, deep_analysis_status = 'completed',
       last_docs_check = ${db.dialect.now},
-      docs_missing = $38
-    WHERE full_name = $37
+      docs_missing = $37
+    WHERE full_name = $36
   `, [
     health.hasCi, health.hasTests, health.hasReadme, health.hasGitignore,
     health.readmeLines, stack, health.hasRoadmap, docsQuality, health.docsFileCount,
@@ -61,7 +60,7 @@ export async function updateRepoHealth(
     health.hasUnitTests, health.hasIntegrationTests, health.hasE2eTests,
     health.hasLintConfig, health.hasTypeChecking, health.hasSecurityScan, health.hasPerfTests,
     health.testFramework, health.e2eFramework, health.lintTool,
-    loc ?? null, fileCount ?? null,
+    treeSha ?? null,
     fullName,
     health.docsMissing ? JSON.stringify(health.docsMissing) : null,
   ]);

@@ -86,6 +86,11 @@ export const REPO_DEFAULTS: Defaults = {
   repo_size_kb: null,
   file_count: null,
   loc: null,
+  total_lines: null,
+  loc_breakdown: null,
+  tree_sha: null,
+  loc_tree_sha: null,
+  loc_counted_at: null,
   topics: [],
   license_key: null,
   license_name: null,
@@ -158,6 +163,8 @@ export const REPO_APP_DEFAULTS: Defaults = {
   readme_lines: null,
   loc: null,
   file_count: null,
+  total_lines: null,
+  loc_breakdown: null,
   docs_quality: null,
   docs_missing: null,
   detection_source: 'manual',
@@ -184,6 +191,8 @@ export const METRICS_DEFAULTS: Defaults = {
   repo_size_kb: null,
   file_count: null,
   loc: null,
+  total_lines: null,
+  loc_method: null,
   stars: 0,
   forks: 0,
   watchers: 0,
@@ -384,6 +393,20 @@ export const GROWTH_SYNC_DEFAULTS: Defaults = {
   synced_at: null,
 };
 
+/**
+ * Line counts of one file content (git blob id), read with one comment
+ * syntax. Content never changes under an id, so a file is counted once ever.
+ */
+export const BLOB_LINE_COUNT_DEFAULTS: Defaults = {
+  id: null,
+  sha: null,
+  syntax: null,
+  lines: 0,
+  code: 0,
+  comments: 0,
+  blanks: 0,
+};
+
 export const COLLECTIONS = {
   repos: REPO_DEFAULTS,
   groups: GROUP_DEFAULTS,
@@ -404,6 +427,7 @@ export const COLLECTIONS = {
   repo_commits: REPO_COMMIT_DEFAULTS,
   repo_pull_requests: REPO_PULL_REQUEST_DEFAULTS,
   growth_sync_state: GROWTH_SYNC_DEFAULTS,
+  blob_line_counts: BLOB_LINE_COUNT_DEFAULTS,
 } as const;
 
 export type CollectionName = keyof typeof COLLECTIONS;
@@ -429,14 +453,14 @@ export const ALLOWED_VALUES: Record<string, readonly string[]> = {
 export type ColumnType = 'text' | 'int' | 'bool' | 'json' | 'timestamp' | 'date';
 
 /** JSON columns whose default is null, so the default alone does not reveal the type. */
-const NULLABLE_JSON_COLUMNS = new Set(['summary', 'docs_missing']);
+const NULLABLE_JSON_COLUMNS = new Set(['summary', 'docs_missing', 'loc_breakdown']);
 
 /** Integer columns whose default is null, so the default alone does not reveal the type. */
 const NULLABLE_INT_COLUMNS = new Set([
   'id', 'repo_id', 'group_id', 'test_coverage', 'readme_lines', 'complexity_score', 'duplication_pct',
   'repo_size_kb', 'file_count', 'loc', 'summary_tokens_in', 'summary_tokens_out', 'coverage',
   'last_check_response_ms', 'last_check_http_code', 'docs_file_count', 'response_ms', 'http_code',
-  'pr_number', 'number',
+  'pr_number', 'number', 'total_lines',
 ]);
 const TIMESTAMP_COLUMN = /_at$|^last_health_check$|^last_docs_check$|^last_deep_analysis$/;
 

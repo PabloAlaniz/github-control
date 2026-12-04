@@ -25,12 +25,15 @@ import { CLIENT_IP_HEADER } from '../routes/auth';
 import { createStorage } from '../infrastructure/storage';
 import { getSyncStatus, isSyncDue, startFullSync } from '../services/full-sync.service';
 import { runScheduledChecks } from '../services/service-check.service';
+import { runLocSync } from '../services/loc-sync.service';
 import { evaluateAlerts, sendDueDigests } from '../services/alert.service';
 import { sqliteAvailable } from '../infrastructure/storage/sql/sqlite-client';
 
 const DEFAULT_SYNC_INTERVAL_HOURS = 24;
 /** How often the server checks whether a sync is due. */
 const SYNC_CHECK_MINUTES = 10;
+/** How often the server looks for repos whose lines need counting. */
+const LOC_CHECK_MINUTES = 5;
 /** How often the server health-checks the registered services, unless SERVICE_CHECK_MINUTES says otherwise. */
 const DEFAULT_SERVICE_CHECK_MINUTES = 15;
 
@@ -124,8 +127,28 @@ function createConfiguredApp(options: ServerOptions, log: (message: string) => v
       log(summary.error
         ? `Sync failed: ${summary.error}`
         : `Sync finished: ${summary.repos.synced}/${summary.repos.total} repos, ${summary.repos.failed} failed.`);
+      // The sync recorded each repo's tree: count the ones that changed.
+      void countLines();
     } catch (error: any) {
       log(`Sync check failed: ${error.message}`);
+    }
+  };
+
+  /** Counts the lines of the repos that changed since their last count, one at a time, in the background. */
+  let counting = false;
+  const countLines = async () => {
+    if (!options.autoSync || !config || counting) return;
+    counting = true;
+    try {
+      const summary = await runLocSync({ config, storage: createStorage(config) }, { log });
+      if (summary.counted.length + summary.partial.length + summary.failed.length > 0) {
+        log(`Line count: ${summary.counted.length} repos counted, ${summary.partial.length} in progress, `
+          + `${summary.failed.length} failed.`);
+      }
+    } catch (error: any) {
+      log(`Line count failed: ${error.message}`);
+    } finally {
+      counting = false;
     }
   };
 
@@ -170,6 +193,8 @@ function createConfiguredApp(options: ServerOptions, log: (message: string) => v
   if (options.autoSync) {
     void syncIfDue('schedule');
     setInterval(() => void syncIfDue('schedule'), SYNC_CHECK_MINUTES * 60_000).unref();
+    void countLines();
+    setInterval(() => void countLines(), LOC_CHECK_MINUTES * 60_000).unref();
     const checkMinutes = serviceCheckMinutes(mergeValues(env, loadConfigFile(dataDir)).SERVICE_CHECK_MINUTES);
     setInterval(() => void checkServices(), checkMinutes * 60_000).unref();
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { formatTimeAgo, formatBytes, getLanguageColor, daysSinceLastCommit, isStale, parseLocalDate } from '@/lib/formatters';
+import { formatTimeAgo, formatBytes, getLanguageColor, daysSinceLastCommit, isStale, parseLocalDate, describeLines } from '@/lib/formatters';
 
 describe('formatters', () => {
     describe('formatTimeAgo', () => {
@@ -114,4 +114,30 @@ describe('parseLocalDate', () => {
   it('falls back to Date parsing for full timestamps', () => {
     expect(parseLocalDate('2026-12-02T21:26:16.035Z').toISOString()).toBe('2026-12-02T21:26:16.035Z');
   });
+});
+
+describe('describeLines', () => {
+    it('is empty until the item has been counted', () => {
+        expect(describeLines({ loc: 1200 })).toBe('');
+        expect(describeLines(null)).toBe('');
+    });
+
+    it('lists code lines by language and every line by kind of file', () => {
+        const text = describeLines({
+            loc: 1500,
+            totalLines: 5010800,
+            locBreakdown: {
+                languages: {
+                    TypeScript: { files: 10, code: 1200 },
+                    Python: { files: 2, code: 300 },
+                    JSON: { files: 945, code: 0, other: 4926403 },
+                },
+                classes: { data: 4926403, code: 2000, generated: 11711, docs: 0 },
+            },
+        });
+        expect(text).toBe([
+            `Code lines (no blanks or comments): ${(1500).toLocaleString()} — TypeScript ${(1200).toLocaleString()}, Python 300`,
+            `All lines: ${(5010800).toLocaleString()} — data ${(4926403).toLocaleString()}, generated ${(11711).toLocaleString()}, code ${(2000).toLocaleString()}`,
+        ].join('\n'));
+    });
 });

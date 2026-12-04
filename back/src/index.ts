@@ -37,6 +37,10 @@ import { webhookInfoRoutes, webhookRoutes } from './routes/webhooks';
 import { createMcpRoutes } from './routes/mcp';
 import { sendDueDigests } from './services/alert.service';
 import { runScheduledChecks } from './services/service-check.service';
+import { runLocSync, type LocSyncOptions } from './services/loc-sync.service';
+
+/** Line counting per cron run on Workers: few subrequests, small tarballs only. */
+const WORKER_LOC_BUDGET: LocSyncOptions = { maxRepos: 2, maxBlobFetches: 30, tarballMaxKb: 20_000 };
 import { apiKeyAuth } from './middleware/auth';
 import { demoGuard } from './middleware/demo';
 import { onError } from './lib/error-handler';
@@ -249,6 +253,8 @@ async function scheduled(
     await sendDueDigests(context);
     return summary;
   }));
+  // A little line counting per run, within a Worker's request and time limits; the cache keeps the progress.
+  ctx.waitUntil(runLocSync(context, WORKER_LOC_BUDGET));
 }
 
 // The Worker exports the Hono app (fetch) plus the cron handler.

@@ -159,8 +159,8 @@ export interface HealthStore {
     stack: string | null,
     docsQuality: string,
     repoDetails: RepoDetailsInput,
-    loc?: number | null,
-    fileCount?: number | null,
+    /** Id of the tree the analysis read (GitHub's id for the branch head); the line counter recounts the repo when it changes. */
+    treeSha?: string | null,
   ): Promise<void>;
   updateCiStatus(fullName: string, data: CiStatusInput): Promise<void>;
   updateManualHealth(fullName: string, health: Record<string, any>): Promise<void>;
@@ -183,7 +183,7 @@ export interface AppUpsertInput {
 
 export interface AppHealthInput {
   hasCi: boolean; hasTests: boolean; hasReadme: boolean; readmeLines: number;
-  loc: number; fileCount: number; stack: string | null; docsQuality: string; docsMissing?: string[];
+  stack: string | null; docsQuality: string; docsMissing?: string[];
 }
 
 export interface AppTestingInput {
@@ -243,6 +243,54 @@ export interface MetricsStore {
   getLatestSnapshotDate(): Promise<string | null>;
   compareSnapshots(from: string, to: string, repos?: string[]): Promise<Row[]>;
   upsertSnapshot(input: SnapshotInput): Promise<void>;
+  /** Puts fresh line counts on today's snapshot of a repo, when it has one. */
+  updateSnapshotLines(fullName: string, lines: SnapshotLines): Promise<void>;
+}
+
+export interface SnapshotLines {
+  loc: number;
+  totalLines: number;
+  fileCount: number;
+  method: string;
+}
+
+// ── Line counts ─────────────────────────────────────
+
+/** Line counts of one file content (a git blob), read with one comment syntax. */
+export interface BlobLineCount {
+  sha: string;
+  syntax: string;
+  lines: number;
+  code: number;
+  comments: number;
+  blanks: number;
+}
+
+/** A repo whose lines have not been counted at its current tree. */
+export interface LocPendingRepo {
+  full_name: string;
+  default_branch: string;
+  repo_size_kb: number | null;
+  loc_tree_sha: string | null;
+}
+
+export interface LineTotals {
+  loc: number;
+  totalLines: number;
+  fileCount: number;
+  /** Per language and per kind of file. */
+  breakdown: unknown;
+}
+
+export interface LocStore {
+  /** The cached counts of these blobs, with every syntax they were read with. */
+  getBlobCounts(shas: string[]): Promise<BlobLineCount[]>;
+  /** Adds counts to the cache; a blob already there keeps its counts (they cannot change). */
+  putBlobCounts(rows: BlobLineCount[]): Promise<void>;
+  /** Repos never counted, or counted at another tree than the one the last sync saw. Deleted repos are left out. */
+  listPending(): Promise<LocPendingRepo[]>;
+  saveRepoLines(fullName: string, treeSha: string, totals: LineTotals): Promise<void>;
+  saveAppLines(slug: string, totals: LineTotals): Promise<void>;
 }
 
 // ── Services ────────────────────────────────────────
@@ -624,5 +672,6 @@ export interface Storage {
   alerts: AlertStore;
   alertChannels: AlertChannelStore;
   growth: GrowthStore;
+  loc: LocStore;
   admin: AdminStore;
 }

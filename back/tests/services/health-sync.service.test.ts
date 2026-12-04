@@ -31,19 +31,13 @@ const mockReposGet = vi.fn().mockResolvedValue({
 const mockGetTree = vi.fn().mockResolvedValue({
   data: { tree: [{ path: 'src/index.ts', type: 'blob', size: 3500 }] },
 });
-const mockCountLocFromTarball = vi.fn();
-vi.mock('@back/lib/github', async () => {
-  const actual = await vi.importActual<any>('@back/lib/github/health');
-  return {
-    getOctokit: vi.fn().mockReturnValue({
-      repos: { get: (...a: any[]) => mockReposGet(...a), getReadme: vi.fn() },
-      git: { getTree: (...a: any[]) => mockGetTree(...a) },
-    }),
-    getRepoReadme: vi.fn().mockResolvedValue(null),
-    computeCodeMetrics: actual.computeCodeMetrics,
-    countLocFromTarball: (...a: any[]) => mockCountLocFromTarball(...a),
-  };
-});
+vi.mock('@back/lib/github', async () => ({
+  getOctokit: vi.fn().mockReturnValue({
+    repos: { get: (...a: any[]) => mockReposGet(...a), getReadme: vi.fn() },
+    git: { getTree: (...a: any[]) => mockGetTree(...a) },
+  }),
+  getRepoReadme: vi.fn().mockResolvedValue(null),
+}));
 
 import { syncRepoHealth, syncAppHealth, NotFoundError } from '@back/services/health-sync.service';
 
@@ -61,8 +55,11 @@ describe('health-sync.service', () => {
       await expect(syncRepoHealth(ctxFor(env), 'owner', 'repo')).rejects.toThrow(NotFoundError);
     });
 
-    it('returns codeMetrics from tarball when successful', async () => {
+    it('records the tree it saw for the line counter, and counts no lines itself', async () => {
       mockQueryOne.mockResolvedValueOnce({ language: 'TypeScript' });
+      mockGetTree.mockResolvedValueOnce({
+        data: { sha: 'tree-abc', tree: [{ path: 'src/index.ts', type: 'blob', size: 3500 }] },
+      });
       mockRunPipeline.mockResolvedValueOnce({
         hasReadme: true, readmeLines: 50, hasCi: true, hasTests: true,
         docsQuality: 'good', stack: 'node', isMonorepo: false, apps: [],
@@ -74,46 +71,15 @@ describe('health-sync.service', () => {
         has_discussions: false, subscribers_count: 1, is_template: false,
         parent_repo: null,
       });
-      mockCountLocFromTarball.mockResolvedValueOnce({
-        total: { loc: 500, fileCount: 10 },
-        byPrefix: new Map(),
-      });
       mockQuery.mockResolvedValue([]);
 
       const result = await syncRepoHealth(ctxFor(env), 'owner', 'repo');
 
-      expect(result.codeMetrics).toEqual({ loc: 500, fileCount: 10, source: 'tarball' });
-    });
-
-    it('falls back to byte estimation when tarball fails', async () => {
-      mockQueryOne.mockResolvedValueOnce({ language: 'TypeScript' });
-      mockGetTree.mockResolvedValueOnce({
-        data: { tree: [
-          { path: 'src/index.ts', type: 'blob', size: 3500 },
-          { path: 'src/utils.ts', type: 'blob', size: 1750 },
-        ] },
-      });
-      mockRunPipeline.mockResolvedValueOnce({
-        hasReadme: false, readmeLines: 0, hasCi: false, hasTests: false,
-        docsQuality: 'missing', stack: 'node', isMonorepo: false, apps: [],
-      });
-      mockEnrichFromGitHub.mockResolvedValueOnce({
-        repo_size_kb: 500, topics: [], license_key: null, is_fork: false,
-        default_branch: 'main', homepage: null, license_name: null,
-        has_issues: true, has_projects: false, has_wiki: false, has_pages: false,
-        has_discussions: false, subscribers_count: 0, is_template: false,
-        parent_repo: null,
-      });
-      mockCountLocFromTarball.mockRejectedValueOnce(new Error('Tarball fetch failed: 403'));
-      mockQuery.mockResolvedValue([]);
-
-      const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const result = await syncRepoHealth(ctxFor(env), 'owner', 'repo');
-      consoleSpy.mockRestore();
-
-      expect(result.codeMetrics.source).toBe('estimate');
-      expect(result.codeMetrics.fileCount).toBe(2);
-      expect(result.codeMetrics.loc).toBe(Math.round(3500 / 35) + Math.round(1750 / 35));
+      const update = mockQuery.mock.calls.find((call) => call.some((arg: unknown) => typeof arg === 'string' && arg.includes('UPDATE repos SET')));
+      expect(update).toBeDefined();
+      expect(update!.flat(2)).toContain('tree-abc');
+      expect(update!.find((arg: unknown) => typeof arg === 'string' && arg.includes('UPDATE'))).not.toMatch(/\bloc =/);
+      expect(result).not.toHaveProperty('codeMetrics');
     });
 
     it('handles monorepo app sync errors gracefully', async () => {
@@ -134,12 +100,6 @@ describe('health-sync.service', () => {
         has_issues: true, has_projects: true, has_wiki: true, has_pages: false,
         has_discussions: false, subscribers_count: 1, is_template: false,
         parent_repo: null,
-      });
-
-      // Tarball succeeds with app prefix
-      mockCountLocFromTarball.mockResolvedValueOnce({
-        total: { loc: 1000, fileCount: 20 },
-        byPrefix: new Map([['apps/web', { loc: 500, fileCount: 10 }]]),
       });
 
       // updateRepoHealth
