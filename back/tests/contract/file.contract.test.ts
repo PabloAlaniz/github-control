@@ -102,6 +102,7 @@ for (const format of ['json', 'csv'] as FileFormat[]) {
         author_login: 'ana', author_name: null, author_is_bot: false, additions: 0, deletions: 0,
         opened_at: '2026-03-01T00:00:00.000Z', merged_at: null, closed_at: null, pr_updated_at: '2026-03-01T00:00:00.000Z',
       }]);
+      await s.loc.putBlobCounts([{ sha: 'abc, "1"', syntax: 'c', lines: 3, code: 2, comments: 0, blanks: 1 }]);
       await s.growth.saveSyncState({
         full_name: 'acme/plain', backfill_since: null, commits_cursor: 'c, 1', commits_backfilled: false,
         newest_commit_at: null, prs_cursor: null, prs_backfilled: true, newest_pr_update_at: null, synced_at: null,
@@ -127,6 +128,7 @@ for (const format of ['json', 'csv'] as FileFormat[]) {
         commits: await s.growth.listCommits({ since: '2000-01-01T00:00:00.000Z' }),
         pulls: await s.growth.listPullRequests({ since: '2000-01-01T00:00:00.000Z' }),
         growthState: await s.growth.getSyncState('acme/plain'),
+        blobs: await s.loc.getBlobCounts(['abc, "1"']),
       };
     }
 
@@ -221,8 +223,9 @@ describe('logical schema', () => {
 
     // Columns added by migrations after the legacy schema.
     const addedLater: Partial<Record<CollectionName, string[]>> = {
-      repos: ['docs_missing'],
-      repo_apps: ['docs_missing'],
+      repos: ['docs_missing', 'total_lines', 'loc_breakdown', 'tree_sha', 'loc_tree_sha', 'loc_counted_at'],
+      repo_apps: ['docs_missing', 'total_lines', 'loc_breakdown'],
+      repo_metrics_history: ['total_lines', 'loc_method'],
     };
 
     for (const collection of Object.keys(COLLECTIONS) as CollectionName[]) {

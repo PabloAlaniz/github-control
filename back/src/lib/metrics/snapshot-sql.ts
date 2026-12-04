@@ -14,14 +14,16 @@ export const upsertSnapshotSql = (today = 'CURRENT_DATE') => `
     stars, forks, watchers, subscribers_count, open_issues,
     has_ci, has_tests, has_readme, readme_lines, has_gitignore, has_roadmap,
     docs_file_count, docs_quality,
-    language, is_private, is_archived, is_fork, is_template, default_branch
+    language, is_private, is_archived, is_fork, is_template, default_branch,
+    total_lines, loc_method
   ) VALUES (
     $1, $2, ${today},
     $3, $4, $5,
     $6, $7, $8, $9, $10,
     $11, $12, $13, $14, $15, $16,
     $17, $18,
-    $19, $20, $21, $22, $23, $24
+    $19, $20, $21, $22, $23, $24,
+    $25, $26
   )
   ON CONFLICT (repo_id, snapshot_date) DO UPDATE SET
     repo_size_kb = EXCLUDED.repo_size_kb,
@@ -45,7 +47,9 @@ export const upsertSnapshotSql = (today = 'CURRENT_DATE') => `
     is_archived = EXCLUDED.is_archived,
     is_fork = EXCLUDED.is_fork,
     is_template = EXCLUDED.is_template,
-    default_branch = EXCLUDED.default_branch
+    default_branch = EXCLUDED.default_branch,
+    total_lines = EXCLUDED.total_lines,
+    loc_method = EXCLUDED.loc_method
 `;
 
 /** Postgres form, used by the standalone sync script. */
@@ -78,5 +82,7 @@ export function snapshotParams(input: SnapshotInput): unknown[] {
     input.meta.isFork,
     input.meta.isTemplate,
     input.meta.defaultBranch,
+    input.code.totalLines,
+    input.code.method,
   ];
 }

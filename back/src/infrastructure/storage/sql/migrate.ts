@@ -81,6 +81,22 @@ export const MIGRATIONS: Migration[] = [
     name: 'star_history',
     statements: (dialect) => [createTable('repo_star_daily', dialect)],
   },
+  {
+    version: 9,
+    name: 'exact_line_counts',
+    statements: async (dialect, db) => [
+      createTable('blob_line_counts', dialect),
+      ...await addColumn(db, 'repos', 'total_lines'),
+      ...await addColumn(db, 'repos', 'loc_breakdown'),
+      ...await addColumn(db, 'repos', 'tree_sha'),
+      ...await addColumn(db, 'repos', 'loc_tree_sha'),
+      ...await addColumn(db, 'repos', 'loc_counted_at'),
+      ...await addColumn(db, 'repo_apps', 'total_lines'),
+      ...await addColumn(db, 'repo_apps', 'loc_breakdown'),
+      ...await addColumn(db, 'repo_metrics_history', 'total_lines'),
+      ...await addColumn(db, 'repo_metrics_history', 'loc_method'),
+    ],
+  },
 ];
 
 async function columnExists(db: SqlClient, table: string, column: string): Promise<boolean> {

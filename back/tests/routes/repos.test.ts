@@ -41,8 +41,6 @@ vi.mock('@back/lib/github', async (importOriginal) => {
     archiveRepo: (...args: any[]) => mockArchiveRepo(...args),
     checkRepoHealth: (...args: any[]) => mockCheckRepoHealth(...args),
     calculateDocsQuality: actual.calculateDocsQuality,
-    computeCodeMetrics: actual.computeCodeMetrics,
-    countLocFromTarball: vi.fn().mockRejectedValue(new Error('no tarball in test')),
     detectRepoApps: (...args: any[]) => mockDetectRepoApps(...args),
     getRepoTree: (...args: any[]) => mockGetRepoTree(...args),
     checkAppHealth: (...args: any[]) => mockCheckAppHealth(...args),

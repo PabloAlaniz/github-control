@@ -383,7 +383,7 @@ export function createHealthStore(db: MemoryDb): HealthStore {
   };
 
   return {
-    updateRepoHealth(fullName, health, stack, docsQuality, details, loc, fileCount) {
+    updateRepoHealth(fullName, health, stack, docsQuality, details, treeSha) {
       const now = db.now();
       return updateRepo(fullName, {
         has_ci: health.hasCi, has_tests: health.hasTests, has_readme: health.hasReadme,
@@ -405,7 +405,7 @@ export function createHealthStore(db: MemoryDb): HealthStore {
         has_type_checking: health.hasTypeChecking, has_security_scan: health.hasSecurityScan,
         has_perf_tests: health.hasPerfTests,
         test_framework: health.testFramework, e2e_framework: health.e2eFramework, lint_tool: health.lintTool,
-        loc: loc ?? null, file_count: fileCount ?? null,
+        ...(treeSha ? { tree_sha: treeSha } : {}),
         last_deep_analysis: now, deep_analysis_status: 'completed', last_docs_check: now,
       });
     },

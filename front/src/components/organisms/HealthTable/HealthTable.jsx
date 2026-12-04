@@ -9,7 +9,7 @@ import { ExternalLink } from '../../atoms/ExternalLink';
 import { RepoLink } from '../../atoms/RepoLink';
 import { cn } from '../../../lib/utils';
 import { ArrowUp, ArrowDown, CheckCircle, XCircle, HelpCircle, RefreshCw, Trash2, ChevronRight, ChevronDown, TrendingUp } from 'lucide-react';
-import { getLanguageColor, daysSinceLastCommit, isStale } from '../../../lib/formatters';
+import { getLanguageColor, daysSinceLastCommit, isStale, describeLines } from '../../../lib/formatters';
 import { apiFetch } from '../../../lib/api';
 import { DeleteRepoModal } from '../DeleteRepoModal/DeleteRepoModal';
 import { HealthScoreBadge } from '../../molecules/HealthScoreBadge';
@@ -788,7 +788,7 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
                                     {repo.fileCount != null ? repo.fileCount.toLocaleString() : <span className="text-gray-400">-</span>}
                                 </td>
                                 <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-900 text-right font-mono">
-                                    <div className="flex items-center justify-end gap-1.5">
+                                    <div className="flex items-center justify-end gap-1.5" title={describeLines(repo) || undefined}>
                                         {formatLoc(repo.loc) || <span className="text-gray-400">-</span>}
                                         {repo.trend?.loc_delta != null && repo.trend.loc_delta !== 0 && (
                                             <TrendIndicator delta={repo.trend.loc_delta} />
@@ -891,7 +891,7 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
                                     <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900 text-center">
                                         {app.fileCount != null ? app.fileCount.toLocaleString() : <span className="text-gray-400">—</span>}
                                     </td>
-                                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900 text-right font-mono">
+                                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900 text-right font-mono" title={describeLines(app) || undefined}>
                                         {app.loc != null ? app.loc.toLocaleString() : <span className="text-gray-400">—</span>}
                                     </td>
                                     <td className="px-4 py-3 whitespace-nowrap text-center">

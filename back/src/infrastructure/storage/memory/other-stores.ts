@@ -28,6 +28,11 @@ function sum(rows: Row[], field: string): number | null {
   return values.length === 0 ? null : values.reduce((a, b) => a + b, 0);
 }
 
+/** Two snapshots counted lines the same way (old snapshots have no method). */
+function sameMethod(a: Row, b: Row): boolean {
+  return (a.loc_method ?? null) === (b.loc_method ?? null);
+}
+
 function minus(a: number | null | undefined, b: number | null | undefined): number | null {
   return a === null || a === undefined || b === null || b === undefined ? null : a - b;
 }
@@ -132,7 +137,7 @@ export function createAppStore(db: MemoryDb): AppStore {
       if (!app) return;
       db.update('repo_apps', app, {
         has_ci: health.hasCi, has_tests: health.hasTests, has_readme: health.hasReadme,
-        readme_lines: health.readmeLines, loc: health.loc, file_count: health.fileCount,
+        readme_lines: health.readmeLines,
         docs_quality: health.docsQuality, docs_missing: health.docsMissing ?? null, last_health_check: db.now(),
         ...coalesce({ stack: health.stack || null }),
         ...(testing && {
@@ -184,7 +189,7 @@ export function createCoverageStore(db: MemoryDb): CoverageStore {
 // ── Metrics history ─────────────────────────────────
 
 const REPO_METRIC_FIELDS = [
-  'snapshot_date', 'repo_size_kb', 'file_count', 'loc',
+  'snapshot_date', 'repo_size_kb', 'file_count', 'loc', 'total_lines', 'loc_method',
   'stars', 'forks', 'watchers', 'subscribers_count', 'open_issues',
   'has_ci', 'has_tests', 'has_readme', 'readme_lines', 'docs_quality', 'docs_file_count',
 ] as const;
@@ -236,6 +241,7 @@ export function createMetricsStore(db: MemoryDb): MetricsStore {
           total_repos: rows.length,
           total_loc: sum(rows, 'loc'),
           total_files: sum(rows, 'file_count'),
+          total_lines: sum(rows, 'total_lines'),
           total_size_kb: sum(rows, 'repo_size_kb'),
           total_stars: sum(rows, 'stars'),
           total_forks: sum(rows, 'forks'),
@@ -260,7 +266,7 @@ export function createMetricsStore(db: MemoryDb): MetricsStore {
           const p = previous.get(l.full_name);
           return {
             full_name: l.full_name,
-            loc_delta: minus(l.loc, p?.loc),
+            loc_delta: p && sameMethod(l, p) ? minus(l.loc, p.loc) : null,
             stars_delta: minus(l.stars, p?.stars),
             open_issues_delta: minus(l.open_issues, p?.open_issues),
             current_loc: l.loc ?? null,
@@ -289,6 +295,8 @@ export function createMetricsStore(db: MemoryDb): MetricsStore {
 
       const names = new Set([...fromRows.keys(), ...toRows.keys()]);
       const diff = (t: Row | undefined, f: Row | undefined, field: string) => (t?.[field] ?? 0) - (f?.[field] ?? 0);
+      const lineDiff = (t: Row | undefined, f: Row | undefined, field: string) =>
+        (!t || !f || sameMethod(t, f) ? diff(t, f, field) : null);
 
       return [...names]
         .map((name) => {
@@ -296,27 +304,30 @@ export function createMetricsStore(db: MemoryDb): MetricsStore {
           const t = toRows.get(name);
           return {
             full_name: name,
-            loc_delta: diff(t, f, 'loc'),
-            file_count_delta: diff(t, f, 'file_count'),
+            loc_delta: lineDiff(t, f, 'loc'),
+            file_count_delta: lineDiff(t, f, 'file_count'),
+            total_lines_delta: lineDiff(t, f, 'total_lines'),
             repo_size_kb_delta: diff(t, f, 'repo_size_kb'),
             stars_delta: diff(t, f, 'stars'),
             forks_delta: diff(t, f, 'forks'),
             open_issues_delta: diff(t, f, 'open_issues'),
             current_loc: t?.loc ?? 0,
             current_file_count: t?.file_count ?? 0,
+            current_total_lines: t?.total_lines ?? null,
             current_stars: t?.stars ?? 0,
             from_loc: f?.loc ?? 0,
             is_new: !f && firstSeen.get(name)! > from,
             is_removed: !t,
           };
         })
-        .sort((a, b) => Math.abs(b.loc_delta) - Math.abs(a.loc_delta) || compareText(a.full_name, b.full_name));
+        .sort((a, b) => Math.abs(b.loc_delta ?? 0) - Math.abs(a.loc_delta ?? 0) || compareText(a.full_name, b.full_name));
     },
 
     async upsertSnapshot(input) {
       const today = db.today();
       const values = {
         repo_size_kb: input.code.sizeKb, file_count: input.code.fileCount, loc: input.code.loc,
+        total_lines: input.code.totalLines, loc_method: input.code.method,
         stars: input.github.stars, forks: input.github.forks, watchers: input.github.watchers,
         subscribers_count: input.github.subscribersCount, open_issues: input.github.openIssues,
         has_ci: input.health.hasCi, has_tests: input.health.hasTests, has_readme: input.health.hasReadme,
@@ -329,6 +340,16 @@ export function createMetricsStore(db: MemoryDb): MetricsStore {
       const existing = history().find((m) => m.repo_id === input.repoId && m.snapshot_date === today);
       if (existing) db.update('repo_metrics_history', existing, values);
       else db.insert('repo_metrics_history', { repo_id: input.repoId, full_name: input.fullName, snapshot_date: today, ...values });
+      await db.commit();
+    },
+
+    async updateSnapshotLines(fullName, lines) {
+      const today = db.today();
+      const existing = history().find((m) => m.full_name === fullName && m.snapshot_date === today);
+      if (!existing) return;
+      db.update('repo_metrics_history', existing, {
+        loc: lines.loc, total_lines: lines.totalLines, file_count: lines.fileCount, loc_method: lines.method,
+      });
       await db.commit();
     },
   };

@@ -143,19 +143,28 @@ export function MetricsPage() {
   })), [aggregateData]);
 
 
+  // Line deltas are null when the two snapshots counted lines differently (a recount, not a change).
   const repoActivityData = useMemo(() =>
     compareData
-      .filter(c => c.deltas.loc !== 0 && !c.isNew && !c.isRemoved)
+      .filter(c => !c.isNew && !c.isRemoved && c.deltas.loc !== null
+        && (c.deltas.loc !== 0 || (c.deltas.totalLines ?? 0) !== 0))
       .slice(0, 15)
       .map(c => ({
         name: c.repo.split('/').pop(),
         fullName: c.repo,
         loc: c.deltas.loc,
+        totalLines: c.deltas.totalLines,
         files: c.deltas.fileCount,
         stars: c.deltas.stars,
         forks: c.deltas.forks,
         currentLoc: c.current.loc,
+        currentTotalLines: c.current.totalLines,
       })),
+    [compareData]
+  );
+
+  const recountedData = useMemo(() =>
+    compareData.filter(c => !c.isNew && !c.isRemoved && c.deltas.loc === null),
     [compareData]
   );
 
@@ -448,7 +457,7 @@ export function MetricsPage() {
               )}
 
               {/* Repo Activity */}
-              {repoActivityData.length > 0 && (
+              {(repoActivityData.length > 0 || recountedData.length > 0) && (
                 <Card className="p-6">
                   <div className="mb-4">
                     <Text size="lg" weight="semibold">Repo Activity</Text>
@@ -458,6 +467,7 @@ export function MetricsPage() {
                       </Text>
                     )}
                   </div>
+                  {repoActivityData.length > 0 && (<>
                   <ResponsiveContainer width="100%" height={Math.max(250, repoActivityData.length * 36)}>
                     <BarChart data={repoActivityData} layout="vertical" margin={{ left: 20, right: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} horizontal={false} />
@@ -486,11 +496,13 @@ export function MetricsPage() {
                       <thead className="bg-gray-50">
                         <tr>
                           <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Repo</th>
-                          <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">LOC</th>
+                          <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider" title="Code lines: no blanks, no comments, no data or generated files">LOC</th>
+                          <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider" title="Every line of every counted text file">Total lines</th>
                           <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Files</th>
                           <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Stars</th>
                           <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Forks</th>
                           <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Current LOC</th>
+                          <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Current total</th>
                         </tr>
                       </thead>
                       <tbody className="bg-white divide-y divide-gray-200">
@@ -505,8 +517,11 @@ export function MetricsPage() {
                                 {repo.fullName}
                               </a>
                             </td>
-                            <td className={`px-4 py-3 text-sm text-right font-medium ${repo.loc > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                            <td className={`px-4 py-3 text-sm text-right font-medium ${repo.loc > 0 ? 'text-green-600' : repo.loc < 0 ? 'text-red-600' : 'text-gray-500'}`}>
                               {repo.loc > 0 ? '+' : ''}{repo.loc.toLocaleString()}
+                            </td>
+                            <td className={`px-4 py-3 text-sm text-right ${repo.totalLines > 0 ? 'text-green-600' : repo.totalLines < 0 ? 'text-red-600' : 'text-gray-500'}`}>
+                              {repo.totalLines == null ? '—' : `${repo.totalLines > 0 ? '+' : ''}${repo.totalLines.toLocaleString()}`}
                             </td>
                             <td className={`px-4 py-3 text-sm text-right ${repo.files > 0 ? 'text-green-600' : repo.files < 0 ? 'text-red-600' : 'text-gray-500'}`}>
                               {repo.files > 0 ? '+' : ''}{repo.files.toLocaleString()}
@@ -518,11 +533,37 @@ export function MetricsPage() {
                               {repo.forks > 0 ? '+' : ''}{repo.forks}
                             </td>
                             <td className="px-4 py-3 text-sm text-right text-gray-500">{repo.currentLoc.toLocaleString()}</td>
+                            <td className="px-4 py-3 text-sm text-right text-gray-500">{repo.currentTotalLines?.toLocaleString() ?? '—'}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+                  </>)}
+
+                  {/* Repos recounted with other rules: their line counts are not comparable */}
+                  {recountedData.length > 0 && (
+                    <div className="mt-6 border-t border-gray-200 pt-4">
+                      <Text size="sm" weight="semibold" className="text-gray-500 mb-1">
+                        Recounted in this period ({recountedData.length})
+                      </Text>
+                      <Text size="xs" className="text-gray-400 mb-3">
+                        Their lines were counted with different rules at the start and end of the period, so there is no line delta to show.
+                      </Text>
+                      <div className="flex flex-wrap gap-2">
+                        {recountedData.map((repo) => (
+                          <span
+                            key={repo.repo}
+                            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-gray-50 border border-gray-200 text-sm cursor-pointer hover:bg-gray-100 transition-colors"
+                            onClick={() => navigate(`/metrics/${repo.repo}`)}
+                          >
+                            <span className="text-gray-900 font-medium">{repo.repo.split('/').pop()}</span>
+                            <span className="text-gray-500">{repo.current.loc.toLocaleString()} LOC</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* New repos in this period */}
                   {newReposData.length > 0 && (

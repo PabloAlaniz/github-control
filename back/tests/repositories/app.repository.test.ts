@@ -112,7 +112,7 @@ describe('app.repository', () => {
   describe('updateAppHealth', () => {
     const health = {
       hasCi: true, hasTests: true, hasReadme: true, readmeLines: 100,
-      loc: 5000, fileCount: 50, stack: 'node', docsQuality: 'good',
+      stack: 'node', docsQuality: 'good',
     };
 
     it('updates health with testing metadata', async () => {
@@ -123,17 +123,17 @@ describe('app.repository', () => {
         testFramework: 'vitest', e2eFramework: 'playwright', lintTool: 'eslint',
       };
       await appRepo.updateAppHealth(db, 'my-slug', health, testing);
-      // With testing param → 19 SQL params
-      expect(mockQuery.mock.calls[0][2]).toHaveLength(20);
-      expect(mockQuery.mock.calls[0][2][18]).toBe('my-slug');
+      // With testing param → 18 SQL params
+      expect(mockQuery.mock.calls[0][2]).toHaveLength(18);
+      expect(mockQuery.mock.calls[0][2][16]).toBe('my-slug');
     });
 
     it('updates health without testing metadata', async () => {
       mockQuery.mockResolvedValueOnce([]);
       await appRepo.updateAppHealth(db, 'my-slug', health);
-      // Without testing param → 9 SQL params
-      expect(mockQuery.mock.calls[0][2]).toHaveLength(10);
-      expect(mockQuery.mock.calls[0][2][8]).toBe('my-slug');
+      // Without testing param → 8 SQL params
+      expect(mockQuery.mock.calls[0][2]).toHaveLength(8);
+      expect(mockQuery.mock.calls[0][2][6]).toBe('my-slug');
     });
   });
 });

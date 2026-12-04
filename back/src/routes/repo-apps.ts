@@ -95,7 +95,7 @@ repoAppsRoutes.post('/:slug/health/sync', async (c) => {
       action: 'repo_app.health_sync',
       entityType: 'repo_app', entityId: slug,
       fieldChanged: 'health_metrics',
-      newValue: `Synced: ${health.loc} LOC, ${health.fileCount} files`,
+      newValue: `Synced: docs ${health.docsQuality}`,
       actorType: c.req.header('X-Actor-Type') || 'human',
       actorName: c.req.header('X-Actor-Name') || 'manual_sync',
       metadata: health,

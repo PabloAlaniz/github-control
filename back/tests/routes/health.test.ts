@@ -20,10 +20,6 @@ vi.mock('@back/lib/github', () => ({
   calculateDocsQuality: vi.fn(),
   detectRepoApps: vi.fn(),
   getRepoTree: vi.fn(),
-  checkAppHealth: vi.fn(),
-  countFileLines: vi.fn(),
-  computeCodeMetrics: vi.fn(),
-  countLocFromTarball: vi.fn(),
   getOctokit: vi.fn(),
 }));
 

@@ -365,7 +365,7 @@ async function insertSnapshot(
   const input: SnapshotInput = {
     repoId: repo.id,
     fullName: repo.full_name,
-    code: { sizeKb: repo.repo_size_kb, fileCount: repo.file_count, loc: repo.loc },
+    code: { sizeKb: repo.repo_size_kb, fileCount: repo.file_count, loc: repo.loc, totalLines: null, method: null },
     github: {
       stars: repo.stars, forks: repo.forks, watchers: repo.watchers,
       subscribersCount: repo.subscribers_count, openIssues: repo.open_issues,

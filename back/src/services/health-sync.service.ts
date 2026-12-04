@@ -1,40 +1,25 @@
 import type { AppContext } from '../application/context';
 import { ACTIONS } from '../domain/activity';
-import { getOctokit, computeCodeMetrics, countLocFromTarball, readRepoFile } from '../lib/github';
-import type { TarballLocResult } from '../lib/github';
+import { getOctokit, readRepoFile } from '../lib/github';
 import { runPipeline, runAppPipeline } from '../lib/analyzers/pipeline';
 import { enrichFromGitHub } from '../lib/analyzers/github-enricher';
 import type { PipelineResult } from '../lib/analyzers/types';
 import type { SnapshotInput } from '../lib/metrics/types';
 import { appSlugify } from '../lib/slugify';
+import { LOC_METHOD } from '../lib/loc/tally';
 
 export interface HealthSyncResult {
   health: Record<string, unknown>;
   metadata: { size_kb: number; topics: string[]; license: string | null; is_fork: boolean };
   apps: { detected: number; synced: number };
-  codeMetrics: { loc: number; fileCount: number; source: 'tarball' | 'estimate' };
-}
-
-/** Max code files before skipping tarball LOC (fallback to estimation). */
-const TARBALL_FILE_LIMIT = 2000;
-
-/** Outer timeout for the entire tarball LOC operation (20 seconds). */
-const TARBALL_OUTER_TIMEOUT_MS = 20_000;
-
-/** Race a promise against a timeout — rejects if the promise doesn't resolve in time. */
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
-    }),
-  ]).finally(() => clearTimeout(timer!));
 }
 
 /**
  * Full repo health sync using the unified analyzer pipeline.
- * Computes LOC via hybrid approach: tarball (exact) with byte-estimation fallback.
+ *
+ * Lines are not counted here: the sync records the tree it saw, and the line
+ * counter (loc-sync.service) recounts the repo in the background when that
+ * tree changes. The snapshot takes the latest counts already stored.
  */
 export async function syncRepoHealth(
   ctx: AppContext,
@@ -69,34 +54,7 @@ export async function syncRepoHealth(
   // Enrich with GitHub API metadata
   const metadata = await enrichFromGitHub(octokit, owner, repo);
 
-  // ── Code metrics: hybrid (tarball + byte estimation fallback) ──
-  const estimation = computeCodeMetrics(tree);
-  let loc = estimation.estimatedLoc;
-  let fileCount = estimation.fileCount;
-  let locSource: 'tarball' | 'estimate' = 'estimate';
-  let tarballResult: TarballLocResult | null = null;
-
-  // Collect app prefixes for tarball scoping
-  const appPrefixes = (result.isMonorepo && result.apps.length > 0)
-    ? result.apps.map(a => a.appPath)
-    : undefined;
-
-  if (estimation.fileCount <= TARBALL_FILE_LIMIT) {
-    try {
-      tarballResult = await withTimeout(
-        countLocFromTarball(ctx.config.GITHUB_TOKEN, owner, repo, repoData.default_branch, appPrefixes),
-        TARBALL_OUTER_TIMEOUT_MS,
-        'Tarball LOC',
-      );
-      loc = tarballResult.total.loc;
-      fileCount = tarballResult.total.fileCount;
-      locSource = 'tarball';
-    } catch (err: any) {
-      console.warn(`Tarball LOC failed for ${fullName}, using byte estimation:`, err.message);
-    }
-  }
-
-  // Update repo health (pipeline results + code metrics)
+  // Update repo health (pipeline results)
   await ctx.storage.health.updateRepoHealth(fullName, result, result.stack, result.docsQuality, {
     size: metadata.repo_size_kb,
     default_branch: metadata.default_branch,
@@ -112,14 +70,23 @@ export async function syncRepoHealth(
     has_discussions: metadata.has_discussions,
     subscribers_count: metadata.subscribers_count,
     is_template: metadata.is_template,
-  }, loc, fileCount);
+  }, treeData.sha);
 
   // Write daily snapshot to repo_metrics_history (non-fatal)
   try {
+    const lines = await ctx.storage.repos.getRepo(fullName);
+    const counted = Boolean(lines?.loc_counted_at);
     const snapshotInput: SnapshotInput = {
       repoId: row.id,
       fullName,
-      code: { sizeKb: metadata.repo_size_kb, fileCount, loc },
+      code: {
+        sizeKb: metadata.repo_size_kb,
+        fileCount: lines?.file_count ?? null,
+        loc: lines?.loc ?? null,
+        totalLines: lines?.total_lines ?? null,
+        // Counts from before the line counter existed are not comparable with its own.
+        method: counted ? LOC_METHOD : null,
+      },
       github: {
         stars: metadata.stars, forks: metadata.forks, watchers: metadata.watchers,
         subscribersCount: metadata.subscribers_count, openIssues: metadata.open_issues,
@@ -146,13 +113,12 @@ export async function syncRepoHealth(
     entityType: 'repo',
     entityId: fullName,
     fieldChanged: 'health_metrics',
-    newValue: `Synced health, metadata, and code metrics (${locSource})`,
+    newValue: 'Synced health and metadata',
     actorType: actor.type,
     actorName: actor.name,
     metadata: {
       hasReadme: result.hasReadme, hasCi: result.hasCi, hasTests: result.hasTests,
       docsQuality: result.docsQuality, repoSizeKb: metadata.repo_size_kb,
-      loc, fileCount, locSource,
     },
   });
 
@@ -176,26 +142,11 @@ export async function syncRepoHealth(
         // Run per-app pipeline scoped to app path
         const appResult = await runAppPipeline({ paths, language: null, readFile }, app.appPath);
 
-        // Use tarball metrics if available, otherwise byte estimation
-        let appLoc: number;
-        let appFileCount: number;
-        if (tarballResult) {
-          const appMetrics = tarballResult.byPrefix.get(app.appPath);
-          appLoc = appMetrics?.loc ?? 0;
-          appFileCount = appMetrics?.fileCount ?? 0;
-        } else {
-          const appEstimation = computeCodeMetrics(tree, app.appPath);
-          appLoc = appEstimation.estimatedLoc;
-          appFileCount = appEstimation.fileCount;
-        }
-
         await ctx.storage.apps.updateAppHealth(slug, {
           hasCi: appResult.hasCi ?? false,
           hasTests: appResult.hasTests ?? false,
           hasReadme: appResult.hasReadme ?? false,
           readmeLines: appResult.readmeLines ?? 0,
-          loc: appLoc,
-          fileCount: appFileCount,
           stack: appResult.stack ?? null,
           docsQuality: appResult.docsQuality ?? 'missing',
           docsMissing: appResult.docsMissing ?? [],
@@ -235,7 +186,6 @@ export async function syncRepoHealth(
       is_fork: metadata.is_fork,
     },
     apps: appsResult,
-    codeMetrics: { loc, fileCount, source: locSource },
   };
 }
 
@@ -251,11 +201,9 @@ export async function syncAppHealth(
   const octokit = getOctokit(ctx.config);
 
   // Get tree from preloaded data or fetch fresh
-  let tree: Array<{ path?: string; type?: string; size?: number }>;
   let paths: string[];
   let ref: string | undefined;
   if (preloadedTree) {
-    tree = preloadedTree;
     paths = preloadedTree.map((item: any) => item.path || '');
   } else {
     const { data: repoData } = await octokit.repos.get({ owner, repo });
@@ -263,24 +211,18 @@ export async function syncAppHealth(
     const { data: treeData } = await octokit.git.getTree({
       owner, repo, tree_sha: repoData.default_branch, recursive: 'true',
     });
-    tree = treeData.tree;
-    paths = tree.map(item => item.path || '');
+    paths = treeData.tree.map(item => item.path || '');
   }
 
   // Run pipeline scoped to app path
   const readFile = (path: string) => readRepoFile(octokit, owner, repo, path, ref);
   const appResult = await runAppPipeline({ paths, language: null, readFile }, appPath);
 
-  // Use byte estimation for single-app sync (tarball only used in full repo sync)
-  const appMetrics = computeCodeMetrics(tree, appPath);
-
   const health = {
     hasCi: appResult.hasCi ?? false,
     hasTests: appResult.hasTests ?? false,
     hasReadme: appResult.hasReadme ?? false,
     readmeLines: appResult.readmeLines ?? 0,
-    loc: appMetrics.estimatedLoc,
-    fileCount: appMetrics.fileCount,
     stack: appResult.stack ?? null,
     docsQuality: appResult.docsQuality ?? 'missing',
     docsMissing: appResult.docsMissing ?? [],

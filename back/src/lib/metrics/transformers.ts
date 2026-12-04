@@ -6,6 +6,8 @@ export const toCodeMetrics = (row: any): CodeMetrics => ({
   sizeKb: row.repo_size_kb ?? 0,
   fileCount: row.file_count ?? 0,
   loc: row.loc ?? 0,
+  totalLines: row.total_lines ?? null,
+  method: row.loc_method ?? null,
 });
 
 export const toGithubMetrics = (row: any): GithubMetrics => ({

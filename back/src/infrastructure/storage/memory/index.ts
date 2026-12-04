@@ -10,6 +10,7 @@ import type { Row, Storage } from '../../../application/ports/storage';
 import { COLLECTIONS, NOW, type CollectionName } from '../schema';
 import { createTrafficStore } from './traffic-store';
 import { createGrowthStore } from './growth-store';
+import { createLocStore } from './loc-store';
 import { createSavedViewStore, createServiceCheckStore, createSignalStore } from './extra-stores';
 import { createAlertChannelStore, createAlertStore } from './alert-stores';
 import { MemoryDb, clone, emptyState, type MemoryOptions, type MemoryState } from './db';
@@ -41,6 +42,7 @@ export function createMemoryStorage(state: MemoryState = emptyState(), options: 
     alerts: createAlertStore(db),
     alertChannels: createAlertChannelStore(db),
     growth: createGrowthStore(db),
+    loc: createLocStore(db),
     admin: {
       async exportAll() {
         const dump: Record<string, Row[]> = {};
