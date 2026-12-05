@@ -29,6 +29,7 @@
 - **Coverage from CI**: a workflow step reports coverage per repo or per app.
 - **AI summaries** (optional): a structured summary of a repo's README using the Claude API.
 - **Policy as code**: the settings baseline, what counts for the health score, checks of your own and the alert thresholds in one YAML document, with a dry run that shows what a change would do before you apply it.
+- **Fix with a pull request**: a missing security policy, contributing guide, CODEOWNERS, license or file of your own checks, added by one pull request per repo from a template of the policy.
 - **API and MCP for agents and CI**: everything in the UI is available over HTTP with an API key, the dashboard is an MCP server your coding agent can use as tools, and an activity log records who changed what.
 - **Your data, your storage**: SQLite, JSON files, CSV files or PostgreSQL. Switch between them with one command.
 

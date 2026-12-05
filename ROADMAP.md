@@ -39,6 +39,7 @@ Where GitHub Control is heading. Nothing here is a promise; priorities follow wh
 - Known vulnerabilities of the versions pinned in lockfiles, from the OSV database (opt-in), per repo and across repos
 - Ruby, Java (Maven and Gradle) and .NET in the dependency inventory, lockfiles and vulnerability lookup
 - Growth: who writes the code (autonomous agents, AI-assisted people, people by hand, bots) across repos, with attribution rules in the policy
+- Fix with a pull request: a missing community file or file of a custom check, added across repos from templates in the policy
 
 ## Next
 

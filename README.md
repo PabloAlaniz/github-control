@@ -22,7 +22,7 @@ Open http://localhost:13337. From a clone, without Docker: `DEMO=true npm start`
 
 - **Every repo in one table**: stars, size, lines of code, language, last activity and a composite health score, with search, filters, saved views and a command palette.
 - **Signals from GitHub** per repo: standards, security alerts, releases, branch hygiene, CI reliability and settings drift.
-- **[Policy as code](https://pabloalaniz.github.io/github-control/features/policy)**: the settings baseline, health weights, checks of your own and alert thresholds in one YAML document, with a dry run.
+- **[Policy as code](https://pabloalaniz.github.io/github-control/features/policy)**: the settings baseline, health weights, checks of your own and alert thresholds in one YAML document, with a dry run, and a **pull request that fixes** a missing file across repos.
 - **[Inbox](https://pabloalaniz.github.io/github-control/features/inbox)**: the open pull requests and issues of every repo in one list, with guarded bulk merge and review in place.
 - **[Alerts](https://pabloalaniz.github.io/github-control/features/alerts)** in Slack, Discord, Telegram, ntfy, email or any webhook, and a **[report](https://pabloalaniz.github.io/github-control/features/report)** of what changed while you were not looking.
 - **Dependency inventory** across repos, with diverging versions, end-of-life runtimes and known vulnerabilities.
