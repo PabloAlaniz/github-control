@@ -108,6 +108,14 @@ export function ruleFinding(rule: AlertRule, repo: Record<string, any>, signals:
     const found = number(signals.vulnerabilities?.total);
     return found !== null && found > Number(when.vulnerabilities_over) ? `${found} known vulnerabilit${found === 1 ? 'y' : 'ies'} in pinned dependencies` : null;
   }
+  if (when.change_failure_rate_over !== undefined) {
+    const rate = number(signals.delivery?.failureRate);
+    return rate !== null && rate > Number(when.change_failure_rate_over) ? `${rate}% of changes were reverts or hotfixes` : null;
+  }
+  if (when.lead_time_over_hours !== undefined) {
+    const hours = number(signals.delivery?.leadTimeHours);
+    return hours !== null && hours > Number(when.lead_time_over_hours) ? `pull requests take ${hours} h to merge` : null;
+  }
   if (when.eol_runtime) {
     const today = now.toISOString().slice(0, 10);
     const past = (signals.dependencies?.runtimes ?? []).filter((runtime: any) => typeof runtime.eolDate === 'string' && runtime.eolDate < today);

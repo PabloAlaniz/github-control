@@ -31,6 +31,8 @@
  *     ai_markers: []           # extra patterns that mark a change as AI-assisted
  *   growth:
  *     backfill_days: 365       # history fetched the first time a repo is synced
+ *   delivery:                 # delivery metrics (growth page)
+ *     failure_patterns: ['^Revert\b', '^hotfix']   # a change that undoes or patches another
  *   signals:
  *     openssf_scorecard: true
  *     known_vulnerabilities: true
@@ -43,6 +45,7 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BASELINE_SETTINGS, baselineValues, isBaselineKey, type Baseline } from './repo-baseline';
 import { DEFAULT_ATTRIBUTION, isValidPattern, type AttributionRules } from './authorship';
+import { DEFAULT_DELIVERY, type DeliveryRules } from './delivery';
 
 export const HEALTH_CATEGORIES = ['ci', 'tests', 'docs', 'quality', 'hygiene', 'freshness'] as const;
 export type HealthCategoryName = (typeof HEALTH_CATEGORIES)[number];
@@ -68,6 +71,7 @@ export interface CustomCheck {
 /** The conditions a rule can watch. A rule has exactly one. */
 export const RULE_CONDITIONS = [
   'check', 'coverage_below', 'ci_success_below', 'unreleased_commits_over', 'settings_drift_over', 'scorecard_below', 'eol_runtime', 'vulnerabilities_over',
+  'change_failure_rate_over', 'lead_time_over_hours',
 ] as const;
 export type RuleCondition = (typeof RULE_CONDITIONS)[number];
 
@@ -99,6 +103,8 @@ export interface Policy {
   attribution: AttributionRules;
   /** How much commit and pull request history the growth page keeps. */
   growth: { backfillDays: number };
+  /** What counts as a failed change, for the delivery metrics. */
+  delivery: DeliveryRules;
   signals: { scorecard: boolean; vulnerabilities: boolean };
 }
 
@@ -128,6 +134,8 @@ const RuleSchema = z.object({
     scorecard_below: z.number().min(0).max(10),
     eol_runtime: z.literal(true),
     vulnerabilities_over: count,
+    change_failure_rate_over: percent,
+    lead_time_over_hours: z.number().min(0).max(100000),
   }).partial().strict().refine((when) => Object.keys(when).length === 1, 'a rule needs exactly one condition'),
   priority: z.array(z.enum(['high', 'medium', 'low', 'none'])).min(1).max(4).optional(),
   only: z.enum(['public', 'private']).optional(),
@@ -161,6 +169,9 @@ const DocumentSchema = z.object({
   }).partial().strict().optional(),
   growth: z.object({
     backfill_days: z.number().int().min(1).max(3650),
+  }).partial().strict().optional(),
+  delivery: z.object({
+    failure_patterns: z.array(z.string().min(1).max(200)).max(20),
   }).partial().strict().optional(),
   signals: z.object({ openssf_scorecard: z.boolean(), known_vulnerabilities: z.boolean() }).partial().strict().optional(),
 }).strict();
@@ -214,6 +225,9 @@ export function parsePolicyDocument(text: string): ParsedPolicy {
   const activity = buildActivity(document?.activity);
   if (activity.activeDays >= activity.abandonedDays) {
     errors.push(`activity: active_days (${activity.activeDays}) must be less than abandoned_days (${activity.abandonedDays})`);
+  }
+  for (const pattern of document?.delivery?.failure_patterns ?? []) {
+    if (!isValidPattern(pattern)) errors.push(`delivery.failure_patterns: "${pattern}" is not a valid regular expression`);
   }
   for (const marker of document?.attribution?.ai_markers ?? []) {
     if (!isValidPattern(marker)) errors.push(`attribution.ai_markers: "${marker}" is not a valid regular expression`);
@@ -272,6 +286,7 @@ export function buildPolicy(document: PolicyDocument, legacy: LegacySettings = {
     activity: buildActivity(document.activity),
     attribution: buildAttribution(document.attribution),
     growth: { backfillDays: document.growth?.backfill_days ?? DEFAULT_GROWTH.backfillDays },
+    delivery: { failurePatterns: document.delivery?.failure_patterns ?? DEFAULT_DELIVERY.failurePatterns },
     signals: { scorecard: document.signals?.openssf_scorecard ?? false, vulnerabilities: document.signals?.known_vulnerabilities ?? false },
   };
 }
@@ -320,6 +335,7 @@ export function serializePolicy(policy: Policy): string {
       ai_markers: policy.attribution.aiMarkers,
     },
     growth: { backfill_days: policy.growth.backfillDays },
+    delivery: { failure_patterns: policy.delivery.failurePatterns },
     signals: { openssf_scorecard: policy.signals.scorecard, known_vulnerabilities: policy.signals.vulnerabilities },
   });
 }

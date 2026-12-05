@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Bot, Cpu, GitMerge, Sparkles, TrendingUp } from 'lucide-react';
+import { AlertCircle, Bot, Clock, Cpu, GitMerge, Rocket, ShieldAlert, Sparkles, TrendingUp, Undo2 } from 'lucide-react';
 import {
   Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
@@ -91,6 +91,154 @@ function Table({ title, caption, columns, rows, rowKey, empty }) {
         </div>
       )}
     </Card>
+  );
+}
+
+/** DORA's performance bands. */
+const BANDS = {
+  elite: { label: 'Elite', className: 'bg-green-50 text-green-700 border-green-200' },
+  high: { label: 'High', className: 'bg-blue-50 text-blue-700 border-blue-200' },
+  medium: { label: 'Medium', className: 'bg-amber-50 text-amber-700 border-amber-200' },
+  low: { label: 'Low', className: 'bg-red-50 text-red-700 border-red-200' },
+};
+
+function BandBadge({ band }) {
+  if (!band) return null;
+  return (
+    <span className={`ml-2 inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium align-middle ${BANDS[band].className}`} title="DORA performance band">
+      {BANDS[band].label}
+    </span>
+  );
+}
+
+function DeliveryKpi({ icon: Icon, label, value, band, note }) {
+  return (
+    <Card className="p-4">
+      <div className="mb-2 flex items-center gap-2">
+        <Icon className="h-4 w-4 text-gray-500" aria-hidden="true" />
+        <Text size="sm" className="text-gray-500">{label}</Text>
+      </div>
+      <Text size="2xl" weight="bold">{value}<BandBadge band={band} /></Text>
+      {note && <Text size="sm" className="mt-1 text-gray-500">{note}</Text>}
+    </Card>
+  );
+}
+
+/** "+4 vs previous period", for a count or a rate; nothing when either side has no data. */
+function change(current, previous, unit = '') {
+  if (current === null || previous === null || current === undefined || previous === undefined) return null;
+  const diff = Math.round((current - previous) * 10) / 10;
+  return `${diff >= 0 ? '+' : ''}${diff}${unit} vs previous period`;
+}
+
+/**
+ * Delivery metrics in the style of DORA, from the same history and filter as
+ * the rest of the page: changes landed, lead time, failed changes, time to restore.
+ */
+export function DeliverySection({ days, repoFilter }) {
+  const [delivery, setDelivery] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    setError(null);
+    apiFetch('/api/delivery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ days: Number(days), repos: repoFilter }),
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (active) setDelivery(typeof data?.current?.changes === 'number' ? data : null);
+      })
+      .catch((err) => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [days, repoFilter]);
+
+  const chartData = useMemo(() => (delivery?.series ?? []).map((point) => ({
+    ...point,
+    succeeded: point.changes - point.failures,
+    label: new Date(`${point.date}T00:00:00Z`).toLocaleDateString('en-US', { day: 'numeric', month: 'short', timeZone: 'UTC' }),
+  })), [delivery]);
+
+  if (error) return <Text size="sm" className="text-gray-500">Could not load the delivery metrics: {error}</Text>;
+  if (!delivery) return null;
+  const { current, previous, bands } = delivery;
+
+  return (
+    <section aria-labelledby="delivery-heading" className="space-y-4">
+      <div>
+        <Text id="delivery-heading" size="xl" weight="bold">Delivery</Text>
+        <Text size="sm" className="text-gray-500">
+          DORA's four keys from the history: a change is a merged pull request or a commit pushed to the default branch; bots are left out.
+        </Text>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <DeliveryKpi
+          icon={Rocket}
+          label="Changes per week"
+          value={current.perWeek.toLocaleString('en-US')}
+          band={bands.frequency}
+          note={`${number(current.changes)} changes · ${change(current.changes, previous.changes) ?? 'no previous period'}`}
+        />
+        <DeliveryKpi
+          icon={Clock}
+          label="Lead time (open to merge)"
+          value={hours(current.leadTimeHours)}
+          band={bands.leadTime}
+          note={current.merged > 0 ? `median of ${number(current.merged)} pull requests` : 'no pull requests merged'}
+        />
+        <DeliveryKpi
+          icon={ShieldAlert}
+          label="Change failure rate"
+          value={percent(current.failureRate)}
+          band={bands.failureRate}
+          note={`${number(current.failures)} reverts or hotfixes${change(current.failureRate, previous.failureRate, ' pts') ? ` · ${change(current.failureRate, previous.failureRate, ' pts')}` : ''}`}
+        />
+        <DeliveryKpi
+          icon={Undo2}
+          label="Time to restore"
+          value={hours(current.restoreHours)}
+          band={bands.restore}
+          note={current.reverts > 0 ? `median from a change to its revert (${number(current.reverts)})` : 'no revert names what it undoes'}
+        />
+      </div>
+
+      {current.changes > 0 && (
+        <Card className="p-6">
+          <Text size="lg" weight="semibold">Changes {delivery.bucket === 'week' ? 'per week' : 'per day'}</Text>
+          <Text size="sm" className="mb-4 text-gray-500">Landed on the default branch; reverts and hotfixes apart</Text>
+          <ResponsiveContainer width="100%" height={220}>
+            <BarChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+              <XAxis dataKey="label" tick={chartTick} minTickGap={16} />
+              <YAxis tick={chartTick} allowDecimals={false} width={40} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} labelStyle={CHART_TOOLTIP_LABEL_STYLE} />
+              <Legend wrapperStyle={CHART_LEGEND_STYLE} />
+              <Bar dataKey="succeeded" name="Changes" stackId="changes" fill="#7ea6ff" isAnimationActive={false} />
+              <Bar dataKey="failures" name="Reverts and hotfixes" stackId="changes" fill="#e7000b" isAnimationActive={false} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Card>
+      )}
+
+      <Table
+        title="Delivery by repository"
+        rows={delivery.repos}
+        rowKey={(row) => row.full_name}
+        empty="No changes landed in this period."
+        columns={[
+          { label: 'Repository', mono: true, render: (r) => r.full_name },
+          { label: 'Changes', numeric: true, render: (r) => number(r.changes) },
+          { label: 'Per week', numeric: true, render: (r) => r.perWeek.toLocaleString('en-US') },
+          { label: 'Lead time', numeric: true, render: (r) => hours(r.leadTimeHours) },
+          { label: 'Failure rate', numeric: true, render: (r) => percent(r.failureRate) },
+          { label: 'Time to restore', numeric: true, render: (r) => hours(r.restoreHours) },
+        ]}
+      />
+    </section>
   );
 }
 
@@ -277,6 +425,8 @@ export function GrowthPage() {
                   </BarChart>
                 </ResponsiveContainer>
               </Card>
+
+              <DeliverySection days={days} repoFilter={repoFilter} />
 
               <Table
                 title="Agents"
