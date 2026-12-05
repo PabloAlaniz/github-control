@@ -7,7 +7,7 @@ import { Card } from '../../atoms/Card';
 import { Text } from '../../atoms/Text';
 import { apiFetch } from '../../../lib/api';
 import { cn } from '../../../lib/utils';
-import { denseDaily, periodChange, rollingAverage, todayUtc } from '../../../lib/trafficSeries';
+import { addDays, denseDaily, lastReportedDay, periodChange, rollingAverage, todayUtc } from '../../../lib/trafficSeries';
 import {
     CHART_GRID_STROKE, chartTick, CHART_TOOLTIP_STYLE, CHART_TOOLTIP_LABEL_STYLE, CHART_LEGEND_STYLE,
 } from '../../../lib/chartTheme';
@@ -66,7 +66,10 @@ function seriesFor(metric, history) {
         total: totals?.get(point.day),
         partial: point.day === today,
     }));
-    return { kind: 'daily', rows, week: periodChange(daily, 7, today) };
+    // Traffic GitHub has not reported yet (it lags behind): days after the last one it did.
+    const reported = metric.source === 'traffic' ? lastReportedDay(daily) : null;
+    const pending = reported && reported < addDays(today, -1) ? reported : null;
+    return { kind: 'daily', rows, week: periodChange(daily, 7, today), reportedUntil: pending };
 }
 
 /**
@@ -130,7 +133,9 @@ export function TrafficTrend({ days, repos: only, title = 'Evolution' }) {
             {!empty && series.kind === 'daily' && (
                 <div className="flex flex-wrap items-baseline gap-3 mb-4">
                     <Text className="text-2xl font-bold text-gray-900">{series.week.current.toLocaleString()}</Text>
-                    <Text variant="muted">{metric.label.toLowerCase()} in the last 7 full days</Text>
+                    <Text variant="muted">
+                        {metric.label.toLowerCase()} {series.reportedUntil ? `in the 7 days to ${formatDay(series.reportedUntil)}` : 'in the last 7 full days'}
+                    </Text>
                     <Delta pct={series.week.pct} />
                 </div>
             )}
@@ -158,6 +163,7 @@ export function TrafficTrend({ days, repos: only, title = 'Evolution' }) {
                             contentStyle={CHART_TOOLTIP_STYLE}
                             labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                             labelFormatter={(day) => `${formatDay(day)}${day === todayUtc() ? ' (today, partial)' : ''}`}
+                            formatter={(value, name) => [value === null || value === undefined ? 'not reported yet' : value, name]}
                         />
                         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
                         {series.kind === 'daily' ? (
@@ -178,6 +184,11 @@ export function TrafficTrend({ days, repos: only, title = 'Evolution' }) {
                         )}
                     </ComposedChart>
                 </ResponsiveContainer>
+            )}
+            {series.kind === 'daily' && !empty && series.reportedUntil && (
+                <Text variant="muted" className="mt-2">
+                    GitHub has not reported traffic after {formatDay(series.reportedUntil)} yet: those days are left out, not counted as zero, and fill in at the next sync.
+                </Text>
             )}
             {series.kind === 'snapshot' && !empty && series.rows.length < 7 && (
                 <Text variant="muted" className="mt-2">
