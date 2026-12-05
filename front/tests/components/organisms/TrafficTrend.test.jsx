@@ -26,7 +26,20 @@ describe('TrafficTrend', () => {
         expect(await screen.findByText('Evolution, last 30 days')).toBeInTheDocument();
         expect(screen.getByText('14')).toBeInTheDocument();
         expect(screen.getByText('+100% vs the previous 7 days')).toBeInTheDocument();
+        expect(screen.getByText('views in the last 7 full days')).toBeInTheDocument();
+        expect(screen.queryByText(/has not reported/)).not.toBeInTheDocument();
         expect(JSON.parse(mockApiFetch.mock.calls[0][1].body)).toEqual({ days: 30, repos: ['acme/web'] });
+    });
+
+    it('leaves out the days GitHub has not reported yet and says so', async () => {
+        // Reported up to 3 days ago; the 2 days since and today are not in yet.
+        respond({ traffic: Array.from({ length: 14 }, (_, i) => trafficDay(16 - i, i < 7 ? 1 : 2)) });
+        render(<TrafficTrend days="30" />);
+
+        expect(await screen.findByText('14')).toBeInTheDocument();
+        expect(screen.getByText('+100% vs the previous 7 days')).toBeInTheDocument();
+        expect(screen.getByText(/in the 7 days to/)).toBeInTheDocument();
+        expect(screen.getByText(/GitHub has not reported traffic after .* yet/)).toBeInTheDocument();
     });
 
     it('shows forks from the daily snapshots', async () => {
