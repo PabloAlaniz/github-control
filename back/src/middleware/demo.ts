@@ -28,6 +28,7 @@ const DRY_RUNS = [
   // Filtered metrics and traffic reads (POST only because the repo list can be long).
   /^\/api\/metrics\/(aggregate|compare)$/,
   /^\/api\/traffic\/summary$/,
+  /^\/api\/(growth|delivery)$/,
   // MCP messages are POSTs; what a tool does goes through this guard again as its own request.
   /^\/api\/mcp$/,
 ];

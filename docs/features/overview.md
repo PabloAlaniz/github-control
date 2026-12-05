@@ -18,6 +18,7 @@
 - **Organize your way**: groups with colors, priorities (high / medium / low / paused), status, notes, next action and blockers, with bulk actions.
 - **Traffic history**: GitHub only keeps 14 days of views, clones, referrers and popular paths; every sync saves them, so your history keeps growing. The metrics page charts how views, unique visitors, clones, unique cloners, stars, forks and watchers evolve, with a 7-day average and the change against the previous week; star history goes back to each repo's first star.
 - **History**: a daily snapshot per repo (LOC, files, stars, issues, health) with charts and date-to-date comparison.
+- **Growth and delivery**: who writes the code across repos, and the four DORA keys (changes per week, lead time, change failure rate, time to restore) from the same history.
 - **Monorepo aware**: detects apps inside a repo and tracks each one's health and coverage.
 - **Services**: the deployed URLs behind your repos, health-checked every 15 minutes (configurable), with uptime, latency and incident history.
 - **Code search**: look for a word, a function or a config key in the code of all your repos at once.

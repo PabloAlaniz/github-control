@@ -70,13 +70,26 @@ const REPORT = {
 };
 
 const ok = (body) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
-const lastBody = () => JSON.parse(api.apiFetch.mock.calls.at(-1)[1].body);
+const lastBody = () => JSON.parse(api.apiFetch.mock.calls.filter(([url]) => url === '/api/growth').at(-1)[1].body);
+
+const totals = (over = {}) => ({
+    changes: 12, perWeek: 2.8, failures: 3, failureRate: 25, leadTimeHours: 30, merged: 9, restoreHours: 6, reverts: 2, ...over,
+});
+const DELIVERY = {
+    days: 30, since: '2026-11-05T00:00:00.000Z', bucket: 'day',
+    current: totals(),
+    previous: totals({ changes: 8, failureRate: 12.5 }),
+    bands: { frequency: 'high', leadTime: 'high', failureRate: 'low', restore: 'high' },
+    series: [{ date: '2026-12-01', changes: 2, failures: 1 }],
+    repos: [{ full_name: 'acme/delivered', ...totals({ perWeek: 1.5, failureRate: 40 }) }],
+};
+const routed = (growth, delivery = DELIVERY) => (url) => ok(url === '/api/delivery' ? delivery : growth);
 
 describe('GrowthPage', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         window.history.replaceState(null, '', '/growth');
-        api.apiFetch.mockImplementation(() => ok(REPORT));
+        api.apiFetch.mockImplementation(routed(REPORT));
     });
 
     it('shows the share of AI, the agents, repos, people and models', async () => {
@@ -93,7 +106,8 @@ describe('GrowthPage', () => {
         expect(screen.getByText('ana')).toBeInTheDocument();
         expect(screen.getByText('5 h')).toBeInTheDocument();
         expect(screen.getByText('Opus 5.5')).toBeInTheDocument();
-        expect(screen.getByTestId('chart')).toBeInTheDocument();
+        // Lines, and delivery (which arrives on its own request).
+        await waitFor(() => expect(screen.getAllByTestId('chart')).toHaveLength(2));
         expect(lastBody()).toEqual({ days: 30, repos: ['acme/api', 'acme/secret'] });
     });
 
@@ -122,6 +136,43 @@ describe('GrowthPage', () => {
         render(<GrowthPage />);
         expect(await screen.findByText('Could not load the growth report')).toBeInTheDocument();
         expect(screen.getByText('HTTP 500')).toBeInTheDocument();
+    });
+
+    it('shows the delivery metrics with their DORA bands, for the same period and repos', async () => {
+        render(<GrowthPage />);
+        expect(await screen.findByText('Changes per week')).toBeInTheDocument();
+        expect(screen.getByText('2.8')).toBeInTheDocument();
+        expect(screen.getByText('12 changes · +4 vs previous period')).toBeInTheDocument();
+        expect(screen.getAllByText('30 h')).toHaveLength(2); // the KPI and the repo row
+        expect(screen.getByText('median of 9 pull requests')).toBeInTheDocument();
+        expect(screen.getByText('3 reverts or hotfixes · +12.5 pts vs previous period')).toBeInTheDocument();
+        expect(screen.getByText('median from a change to its revert (2)')).toBeInTheDocument();
+        expect(screen.getAllByText('High')).toHaveLength(3);
+        expect(screen.getByText('Low')).toBeInTheDocument();
+        expect(screen.getByText('acme/delivered')).toBeInTheDocument();
+        const call = api.apiFetch.mock.calls.find(([url]) => url === '/api/delivery');
+        expect(JSON.parse(call[1].body)).toEqual({ days: 30, repos: ['acme/api', 'acme/secret'] });
+    });
+
+    it('explains the delivery metrics it cannot compute', async () => {
+        api.apiFetch.mockImplementation(routed(REPORT, {
+            ...DELIVERY,
+            current: totals({ changes: 0, perWeek: 0, failures: 0, failureRate: null, leadTimeHours: null, merged: 0, restoreHours: null, reverts: 0 }),
+            bands: { frequency: null, leadTime: null, failureRate: null, restore: null },
+            repos: [],
+        }));
+        render(<GrowthPage />);
+        expect(await screen.findByText('no pull requests merged')).toBeInTheDocument();
+        expect(screen.getByText('no revert names what it undoes')).toBeInTheDocument();
+        expect(screen.getByText('No changes landed in this period.')).toBeInTheDocument();
+        expect(screen.queryByText('Elite')).not.toBeInTheDocument();
+    });
+
+    it('keeps the page when the delivery metrics fail', async () => {
+        api.apiFetch.mockImplementation((url) => (url === '/api/delivery' ? Promise.resolve({ ok: false, status: 502 }) : ok(REPORT)));
+        render(<GrowthPage />);
+        expect(await screen.findByText('Could not load the delivery metrics: HTTP 502')).toBeInTheDocument();
+        expect(screen.getByText('Written with AI')).toBeInTheDocument();
     });
 
     it('shows a dash for shares without data and empty tables with their explanation', async () => {

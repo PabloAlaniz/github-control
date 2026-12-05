@@ -7,7 +7,29 @@ The **Growth** page shows who writes the code across your repos: autonomous agen
 - per agent: lines, commits, pull requests opened, merged and closed unmerged, merge rate and median time to merge
 - per repository, per person and per model
 
-It follows the repo filters of the sidebar, like the Metrics page. Agents get the same through the `get_growth` MCP tool.
+- **delivery**: DORA's four keys, with the band of each (see below)
+
+It follows the repo filters of the sidebar, like the Metrics page. Agents get the same through the `get_growth` and `get_delivery` MCP tools.
+
+## Delivery
+
+The four keys of DORA, computed from the same history, with no setup and no extra GitHub calls:
+
+| Key | How it is measured | Bands (elite / high / medium / low) |
+|---|---|---|
+| Changes per week | Changes landed on the default branch: a merged pull request counts once, a commit pushed straight to the branch counts once | 7 or more / 1 or more / a quarter or more / less |
+| Lead time | Median time from opening a pull request to merging it | under a day / a week / a month / more |
+| Change failure rate | Share of those changes that are a revert or a hotfix | 5 % or less / 10 % / 15 % / more |
+| Time to restore | Median time from a change to the revert that undoes it | under an hour / a day / a week / more |
+
+Changes by bots are left out, so dependency updates do not inflate the numbers. A change counts as failed when the first line of a commit message or the branch of its pull request matches one of the `delivery.failure_patterns` of the [policy](policy.md); by default, GitHub's `Revert "…"` messages and `hotfix/` branches. Time to restore needs a revert that names what it undoes: git's "This reverts commit <sha>." or GitHub's "Reverts owner/repo#12".
+
+```yaml
+delivery:
+  failure_patterns: ['^Revert\b', '^hotfix', '^rollback']
+```
+
+These are proxies: a deploy is a change on the default branch, not a deployment, and lead time starts when the pull request is opened, not at the first commit. They fit repos that ship what they merge. Two [alert rules](policy.md) watch them per repo over the last 30 days: `change_failure_rate_over` and `lead_time_over_hours`.
 
 ## Where the data comes from
 

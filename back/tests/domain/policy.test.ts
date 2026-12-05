@@ -52,6 +52,7 @@ describe('policy document', () => {
       activity: { activeDays: 30, abandonedDays: 180 },
       attribution: { agentTrailers: ['Acme-Agent', 'Agent'], branchAgents: { 'intel/': 'scout' }, aiMarkers: ['bot-helper'] },
       growth: { backfillDays: 90 },
+      delivery: { failurePatterns: ['^Revert\\b', '^hotfix([/_-]|\\b)'] },
       signals: { scorecard: true, vulnerabilities: false },
     });
   });

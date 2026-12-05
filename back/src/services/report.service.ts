@@ -5,6 +5,7 @@
 import type { AppContext } from '../application/context';
 import { isReadyToMergeItem } from '../lib/signals/inbox';
 import { buildUptime } from './service-check.service';
+import { buildDelivery } from './delivery.service';
 
 const DAY_MS = 86_400_000;
 const TOP = 5;
@@ -28,6 +29,8 @@ export interface Report {
   ci: { failing: string[] };
   services: { name: string; uptimePct: number | null; incidents: number }[];
   traffic: { views: number; previousViews: number; clones: number };
+  /** Changes landed on default branches (bots left out), and how many were reverts or hotfixes. */
+  delivery: { changes: number; previousChanges: number; failures: number; failureRate: number | null; leadTimeHours: number | null };
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -49,6 +52,7 @@ export async function buildReport(ctx: AppContext, days = 7, now: Date = new Dat
     storage.serviceChecks.getIncidents(days),
     storage.traffic.getDailyTotals(days * 2),
   ]);
+  const delivery = await buildDelivery(ctx, { days, now });
   const active = new Set(repos.map((repo) => repo.full_name as string));
 
   const moved = trends.filter((trend) => active.has(trend.full_name));
@@ -117,6 +121,13 @@ export async function buildReport(ctx: AppContext, days = 7, now: Date = new Dat
       previousViews: sum(previous.map((day) => day.views)),
       clones: sum(recent.map((day) => day.clones)),
     },
+    delivery: {
+      changes: delivery.current.changes,
+      previousChanges: delivery.previous.changes,
+      failures: delivery.current.failures,
+      failureRate: delivery.current.failureRate,
+      leadTimeHours: delivery.current.leadTimeHours,
+    },
   };
 
   report.highlights = highlights(report);
@@ -133,6 +144,9 @@ export function highlights(report: Report): string[] {
   if (down.length > 0) lines.push(`${down.map((service) => `${service.name} (${plural(service.incidents, 'incident')})`).join(', ')} went down ${period}.`);
   if (report.alerts.opened > 0 || report.alerts.resolved > 0) {
     lines.push(`${plural(report.alerts.opened, 'alert')} opened and ${report.alerts.resolved} resolved ${period}; ${report.alerts.open.length} still open.`);
+  }
+  if (report.delivery.failures > 0) {
+    lines.push(`${report.delivery.failures} of ${plural(report.delivery.changes, 'change')} landed ${period} ${report.delivery.failures === 1 ? 'was a revert or a hotfix' : 'were reverts or hotfixes'}.`);
   }
   if (report.releases.length > 0) lines.push(`${plural(report.releases.length, 'release')} published: ${report.releases.slice(0, 4).map((release) => `${release.repo} ${release.tag}`).join(', ')}.`);
   if (report.inbox.readyToMerge > 0) lines.push(`${plural(report.inbox.readyToMerge, 'pull request')} ${report.inbox.readyToMerge === 1 ? 'is' : 'are'} ready to merge.`);
