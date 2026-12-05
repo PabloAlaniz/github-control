@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_WEIGHTS, buildPolicy, globToRegExp, parsePolicyDocument, policyBaseline, resolvePolicy, runCustomChecks, serializePolicy,
 } from '@back/domain/policy';
+import { DEFAULT_TEMPLATES } from '@back/domain/remediation';
 import { computeHealthScore } from '@back/lib/analyzers/healthScore';
 
 const YAML = `
@@ -53,6 +54,7 @@ describe('policy document', () => {
       attribution: { agentTrailers: ['Acme-Agent', 'Agent'], branchAgents: { 'intel/': 'scout' }, aiMarkers: ['bot-helper'] },
       growth: { backfillDays: 90 },
       signals: { scorecard: true, vulnerabilities: false },
+      templates: DEFAULT_TEMPLATES,
     });
   });
 

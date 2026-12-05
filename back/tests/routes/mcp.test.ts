@@ -60,13 +60,13 @@ describe('MCP server', () => {
     it('lists its tools with a schema and a read-only hint', async () => {
       const { tools } = (await rpc('tools/list')).result;
       expect(tools.map((tool: any) => tool.name)).toEqual([
-        'list_repos', 'get_repo', 'list_alerts', 'get_inbox', 'list_dependencies', 'find_package', 'list_vulnerabilities', 'list_services', 'get_report', 'get_growth', 'search_code', 'get_policy', 'plan_policy', 'update_repo',
+        'list_repos', 'get_repo', 'list_alerts', 'get_inbox', 'list_dependencies', 'find_package', 'list_vulnerabilities', 'list_services', 'get_report', 'get_growth', 'search_code', 'get_policy', 'plan_policy', 'plan_fix', 'open_fix_prs', 'update_repo',
       ]);
       for (const tool of tools) {
         expect(tool.inputSchema.type).toBe('object');
         expect(tool.description.length).toBeGreaterThan(20);
       }
-      expect(tools.filter((tool: any) => !tool.annotations.readOnlyHint).map((tool: any) => tool.name)).toEqual(['update_repo']);
+      expect(tools.filter((tool: any) => !tool.annotations.readOnlyHint).map((tool: any) => tool.name)).toEqual(['open_fix_prs', 'update_repo']);
     });
 
     it('answers a batch, leaving out the notifications in it', async () => {

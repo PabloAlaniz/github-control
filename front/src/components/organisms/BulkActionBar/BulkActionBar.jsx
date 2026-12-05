@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '../../atoms/Button';
 import { Text } from '../../atoms/Text';
-import { Archive, Tag, Flag, X, Loader2, RefreshCw, Settings2 } from 'lucide-react';
+import { Archive, Tag, Flag, X, Loader2, RefreshCw, Settings2, GitPullRequest } from 'lucide-react';
 import { ColorDot } from '../../atoms/ColorDot';
 import { cn } from '../../../lib/utils';
 
@@ -33,11 +33,13 @@ export function BulkActionBar({
     onSyncSignals,
     onApplyBaseline,
     baselineCount = 0,
+    fixChecks = [],
+    onFix,
     onClear,
     groups = [],
     busy = false,
 }) {
-    const [openMenu, setOpenMenu] = useState(null);  // 'priority' | 'group' | null
+    const [openMenu, setOpenMenu] = useState(null);  // 'priority' | 'group' | 'fix' | null
 
     if (count === 0) return null;
 
@@ -89,6 +91,27 @@ export function BulkActionBar({
                     <Settings2 size={14} />
                     Apply baseline ({baselineCount})
                 </Button>
+            )}
+
+            {onFix && fixChecks.length > 0 && (
+                <div className="relative">
+                    <Button variant="ghost" size="sm" onClick={() => setOpenMenu(openMenu === 'fix' ? null : 'fix')} disabled={busy} className="gap-1.5" title="Open pull requests adding a missing file">
+                        <GitPullRequest size={14} />
+                        Fix with PR
+                    </Button>
+                    <MenuPopover open={openMenu === 'fix'} onClose={close}>
+                        {fixChecks.map(check => (
+                            <button
+                                key={check.id}
+                                className="w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50 flex items-center justify-between gap-3"
+                                onClick={() => { close(); onFix(check); }}
+                            >
+                                <span>{check.label}</span>
+                                <span className="font-mono text-[10px] text-gray-400">{check.path}</span>
+                            </button>
+                        ))}
+                    </MenuPopover>
+                </div>
             )}
 
             <div className="relative">

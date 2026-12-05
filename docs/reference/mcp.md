@@ -21,6 +21,8 @@ claude mcp add --transport http github-control https://your-server.example/api/m
 | `get_growth` | Who wrote the code: share of AI and autonomous agents, per agent, model, person and repo |
 | `search_code` | Search the code of the tracked repos on GitHub |
 | `get_policy`, `plan_policy` | The policy in force, and a dry run of a new one |
+| `plan_fix` | The checks a pull request can fix, and a dry run of one: the repos lacking the file and what it would say |
+| `open_fix_prs` | Open a pull request adding the missing file in the given repos |
 | `update_repo` | Set a repo's priority, next action or notes in the dashboard |
 
-The tools read what the dashboard already knows without calling GitHub, except `search_code`, which searches on GitHub live. Only `update_repo` changes anything (the dashboard's own notes, never GitHub). Each call goes through the same API as everything else, so it is logged in the activity log as an agent.
+The tools read what the dashboard already knows without calling GitHub, except `search_code`, which searches on GitHub live, and `open_fix_prs`. Two change something: `update_repo` (the dashboard's own notes, never GitHub) and `open_fix_prs`, which opens pull requests on GitHub, never merges them, and needs a token with write access. Each call goes through the same API as everything else, so it is logged in the activity log as an agent.
