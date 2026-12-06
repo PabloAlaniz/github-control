@@ -41,6 +41,7 @@ Where GitHub Control is heading. Nothing here is a promise; priorities follow wh
 - Growth: who writes the code (autonomous agents, AI-assisted people, people by hand, bots) across repos, with attribution rules in the policy
 - Delivery metrics in the style of DORA (changes per week, lead time, change failure rate, time to restore) from the stored history, with alert rules
 - Fix with a pull request: a missing community file or file of a custom check, added across repos from templates in the policy
+- Your own packages marked apart in the dependency inventory (name patterns in the policy), and the distinct versions the lockfiles pin for each package
 
 ## Next
 

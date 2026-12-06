@@ -58,7 +58,8 @@ describe('dependencies', () => {
       expect(body.repos_synced).toBe(2);
       expect(body.packages).toEqual([
         {
-          ecosystem: 'npm', name: 'react', repo_count: 2, majors: ['17', '18'], divergent: true,
+          ecosystem: 'npm', name: 'react', own: false, repo_count: 2, majors: ['17', '18'], divergent: true,
+          specs: ['^17.0.2', '^18.2.0'], resolved_versions: [],
           usages: [
             { repo: 'acme/a', version: '^17.0.2', major: '17', scope: 'prod', manifest: 'package.json', resolved: [] },
             { repo: 'acme/b', version: '^18.2.0', major: '18', scope: 'prod', manifest: 'package.json', resolved: [] },
@@ -86,6 +87,40 @@ describe('dependencies', () => {
       expect(inventory.repos_synced).toBe(2);
       expect(inventory.packages[0]).toMatchObject({ name: 'zod', repo_count: 1, divergent: false });
       expect(inventory.packages[0].usages).toHaveLength(2);
+    });
+  });
+
+  describe('own packages and version spread', () => {
+    it('marks the packages the policy names as own, by name pattern', async () => {
+      env.POLICY = "dependencies: { own: ['@acme/*', 'acme-*'] }";
+      await storage.signals.upsertSignal('acme/a', 'dependencies', {
+        items: [item('@acme/ui', '^2.0.0', '2'), item('acme-limit', '^1.0.0', '1'), item('@other/ui', '^1.0.0', '1'), item('react', '^18.0.0', '18')],
+      });
+
+      const { packages } = await (await request('/api/dependencies')).json();
+
+      expect(Object.fromEntries(packages.map((pkg: any) => [pkg.name, pkg.own]))).toEqual({
+        '@acme/ui': true, 'acme-limit': true, '@other/ui': false, react: false,
+      });
+    });
+
+    it('marks nothing as own when the policy names no pattern', async () => {
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [item('@acme/ui', '^2.0.0', '2')] });
+      const { packages } = await (await request('/api/dependencies')).json();
+      expect(packages[0].own).toBe(false);
+    });
+
+    it('lists the distinct declarations and pinned versions of a package, even within one major', async () => {
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [item('hono', '^4.2.0', '4')] });
+      await storage.signals.upsertSignal('acme/a', 'lockfile', { total: 2, items: [['npm', 'hono', '4.10.1'], ['npm', 'hono', '4.9.0']] });
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [item('hono', '^4.2.0', '4'), { ...item('hono', '4.13.0', '4'), manifest: 'api/package.json' }] });
+      await storage.signals.upsertSignal('acme/b', 'lockfile', { total: 1, items: [['npm', 'hono', '4.9.0']] });
+
+      const { packages } = await (await request('/api/dependencies')).json();
+
+      expect(packages[0]).toMatchObject({
+        name: 'hono', divergent: false, specs: ['4.13.0', '^4.2.0'], resolved_versions: ['4.9.0', '4.10.1'],
+      });
     });
   });
 
