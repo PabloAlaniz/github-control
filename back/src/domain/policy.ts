@@ -36,8 +36,10 @@
  *   signals:
  *     openssf_scorecard: true
  *     known_vulnerabilities: true
+ *     latest_versions: true
  *   dependencies:
  *     own: ['@acme/*']        # packages you publish yourself, by name pattern
+ *     private: ['@acme/*']    # packages never asked about in a public registry
  *   templates:                # files that fix a check, opened as a pull request
  *     security:               # a standards check, or a custom check with `files`
  *       path: SECURITY.md
@@ -116,9 +118,9 @@ export interface Policy {
   growth: { backfillDays: number };
   /** What counts as a failed change, for the delivery metrics. */
   delivery: DeliveryRules;
-  signals: { scorecard: boolean; vulnerabilities: boolean };
+  signals: { scorecard: boolean; vulnerabilities: boolean; registry: boolean };
   /** What the dependency inventory is told about the packages. */
-  dependencies: { own: string[] };
+  dependencies: { own: string[]; private: string[] };
   /** By check id: the file that makes it pass, written into a pull request. */
   templates: Record<string, Template>;
 }
@@ -188,9 +190,12 @@ const DocumentSchema = z.object({
   delivery: z.object({
     failure_patterns: z.array(z.string().min(1).max(200)).max(20),
   }).partial().strict().optional(),
-  signals: z.object({ openssf_scorecard: z.boolean(), known_vulnerabilities: z.boolean() }).partial().strict().optional(),
+  signals: z.object({
+    openssf_scorecard: z.boolean(), known_vulnerabilities: z.boolean(), latest_versions: z.boolean(),
+  }).partial().strict().optional(),
   dependencies: z.object({
     own: z.array(z.string().min(1).max(200)).max(50),
+    private: z.array(z.string().min(1).max(200)).max(50),
   }).partial().strict().optional(),
   templates: z.record(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, 'a template is named after a check id'), TemplateSchema)
     .refine((templates) => Object.keys(templates).length <= 30, 'at most 30 templates')
@@ -311,8 +316,12 @@ export function buildPolicy(document: PolicyDocument, legacy: LegacySettings = {
     attribution: buildAttribution(document.attribution),
     growth: { backfillDays: document.growth?.backfill_days ?? DEFAULT_GROWTH.backfillDays },
     delivery: { failurePatterns: document.delivery?.failure_patterns ?? DEFAULT_DELIVERY.failurePatterns },
-    signals: { scorecard: document.signals?.openssf_scorecard ?? false, vulnerabilities: document.signals?.known_vulnerabilities ?? false },
-    dependencies: { own: document.dependencies?.own ?? [] },
+    signals: {
+      scorecard: document.signals?.openssf_scorecard ?? false,
+      vulnerabilities: document.signals?.known_vulnerabilities ?? false,
+      registry: document.signals?.latest_versions ?? false,
+    },
+    dependencies: { own: document.dependencies?.own ?? [], private: document.dependencies?.private ?? [] },
     templates: { ...DEFAULT_TEMPLATES, ...document.templates },
   };
 }
@@ -362,8 +371,12 @@ export function serializePolicy(policy: Policy): string {
     },
     growth: { backfill_days: policy.growth.backfillDays },
     delivery: { failure_patterns: policy.delivery.failurePatterns },
-    signals: { openssf_scorecard: policy.signals.scorecard, known_vulnerabilities: policy.signals.vulnerabilities },
-    dependencies: { own: policy.dependencies.own },
+    signals: {
+      openssf_scorecard: policy.signals.scorecard,
+      known_vulnerabilities: policy.signals.vulnerabilities,
+      latest_versions: policy.signals.registry,
+    },
+    dependencies: { own: policy.dependencies.own, private: policy.dependencies.private },
     templates: policy.templates,
   });
 }

@@ -23,7 +23,10 @@ export async function syncSignals(
   const policy = resolvePolicy(ctx.config);
   const signalCtx = createSignalContext(
     getOctokit(ctx.config), owner, repo, policyBaseline(policy),
-    { checks: policy.health.checks, scorecard: policy.signals.scorecard, vulnerabilities: policy.signals.vulnerabilities },
+    {
+      checks: policy.health.checks, scorecard: policy.signals.scorecard, vulnerabilities: policy.signals.vulnerabilities,
+      registry: policy.signals.registry, privatePackages: policy.dependencies.private,
+    },
   );
   const results: SignalSyncResult[] = [];
 

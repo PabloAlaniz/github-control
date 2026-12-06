@@ -54,8 +54,8 @@ describe('policy document', () => {
       attribution: { agentTrailers: ['Acme-Agent', 'Agent'], branchAgents: { 'intel/': 'scout' }, aiMarkers: ['bot-helper'] },
       growth: { backfillDays: 90 },
       delivery: { failurePatterns: ['^Revert\\b', '^hotfix([/_-]|\\b)'] },
-      signals: { scorecard: true, vulnerabilities: false },
-      dependencies: { own: [] },
+      signals: { scorecard: true, vulnerabilities: false, registry: false },
+      dependencies: { own: [], private: [] },
       templates: DEFAULT_TEMPLATES,
     });
   });
@@ -128,7 +128,7 @@ describe('policy document', () => {
   });
 
   it('takes the name patterns of the packages you publish, none by default', () => {
-    expect(buildPolicy({}).dependencies).toEqual({ own: [] });
+    expect(buildPolicy({}).dependencies).toEqual({ own: [], private: [] });
     const { document, errors } = parsePolicyDocument("dependencies: { own: ['@acme/*', 'acme-*'] }");
     expect(errors).toEqual([]);
     const policy = buildPolicy(document!);
@@ -136,6 +136,16 @@ describe('policy document', () => {
     expect(buildPolicy(parsePolicyDocument(serializePolicy(policy)).document!).dependencies).toEqual(policy.dependencies);
     expect(parsePolicyDocument('dependencies: { own: [1] }').document).toBeNull();
     expect(parsePolicyDocument('dependencies: { mine: [] }').document).toBeNull();
+  });
+
+  it('asks the registries for latest versions only when told to, leaving private packages out', () => {
+    expect(buildPolicy({}).signals.registry).toBe(false);
+    const { document, errors } = parsePolicyDocument("signals: { latest_versions: true }\ndependencies: { private: ['@acme/*'] }");
+    expect(errors).toEqual([]);
+    const policy = buildPolicy(document!);
+    expect(policy.signals.registry).toBe(true);
+    expect(policy.dependencies).toEqual({ own: [], private: ['@acme/*'] });
+    expect(buildPolicy(parsePolicyDocument(serializePolicy(policy)).document!)).toEqual(policy);
   });
 
   it('labels the settings of its baseline', () => {
