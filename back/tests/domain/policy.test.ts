@@ -55,6 +55,7 @@ describe('policy document', () => {
       growth: { backfillDays: 90 },
       delivery: { failurePatterns: ['^Revert\\b', '^hotfix([/_-]|\\b)'] },
       signals: { scorecard: true, vulnerabilities: false },
+      dependencies: { own: [] },
       templates: DEFAULT_TEMPLATES,
     });
   });
@@ -124,6 +125,17 @@ describe('policy document', () => {
     const text = serializePolicy(policy);
     expect(text).toContain('openssf_scorecard: true');
     expect(buildPolicy(parsePolicyDocument(text).document!)).toEqual(policy);
+  });
+
+  it('takes the name patterns of the packages you publish, none by default', () => {
+    expect(buildPolicy({}).dependencies).toEqual({ own: [] });
+    const { document, errors } = parsePolicyDocument("dependencies: { own: ['@acme/*', 'acme-*'] }");
+    expect(errors).toEqual([]);
+    const policy = buildPolicy(document!);
+    expect(policy.dependencies.own).toEqual(['@acme/*', 'acme-*']);
+    expect(buildPolicy(parsePolicyDocument(serializePolicy(policy)).document!).dependencies).toEqual(policy.dependencies);
+    expect(parsePolicyDocument('dependencies: { own: [1] }').document).toBeNull();
+    expect(parsePolicyDocument('dependencies: { mine: [] }').document).toBeNull();
   });
 
   it('labels the settings of its baseline', () => {

@@ -1,5 +1,7 @@
 import type { AppContext } from '../application/context';
 import type { SignalRecord } from '../application/ports/storage';
+import { globToRegExp, resolvePolicy } from '../domain/policy';
+import { compareVersions } from '../lib/signals/vulnerabilities';
 
 interface Usage { repo: string; version: string; major: string | null; scope: string; manifest: string; resolved: string[] }
 
@@ -33,6 +35,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
     ctx.storage.signals.listSignals('lockfile'),
   ]);
   const resolved = resolvedVersions(locks);
+  const ownPatterns = resolvePolicy(ctx.config).dependencies.own.map(globToRegExp);
   const active = new Set(repos.map((repo) => repo.full_name as string));
   const synced = records.filter((record) => active.has(record.full_name));
   const today = now.toISOString().slice(0, 10);
@@ -62,9 +65,15 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
         return {
           ecosystem: pkg.ecosystem,
           name: pkg.name,
+          /** Published by the owner of the dashboard, as the policy's `dependencies.own` says. */
+          own: ownPatterns.some((pattern) => pattern.test(pkg.name)),
           repo_count: new Set(pkg.usages.map((u) => u.repo)).size,
           majors,
           divergent: majors.length > 1,
+          /** Every distinct way the repos declare it: `^18.2.0`, `>=18`. */
+          specs: [...new Set(pkg.usages.map((u) => u.version))].sort(),
+          /** Every distinct version the lockfiles pin for it, oldest first. */
+          resolved_versions: [...new Set(pkg.usages.flatMap((u) => u.resolved))].sort(compareVersions),
           usages: pkg.usages,
         };
       })

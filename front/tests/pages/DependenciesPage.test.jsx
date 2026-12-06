@@ -257,4 +257,29 @@ describe('DependenciesPage', () => {
             expect(screen.queryByText('Known vulnerabilities')).not.toBeInTheDocument();
         });
     });
+
+    it('marks own packages, filters by them and counts the pinned versions', async () => {
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            packages: [
+                { ...payload.packages[0], resolved_versions: ['17.0.2', '18.3.1'] },
+                { ecosystem: 'npm', name: '@acme/ui', own: true, repo_count: 1, majors: ['2'], divergent: false, resolved_versions: [], usages: [{ repo: 'me/a', version: '^2.0.0', major: '2', scope: 'prod', manifest: 'package.json' }] },
+            ],
+        }));
+        render(<DependenciesPage />);
+        await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+
+        expect(screen.getByText('own')).toBeInTheDocument();
+        expect(screen.getByTitle('17.0.2, 18.3.1')).toHaveTextContent('2');
+        expect(screen.getByTitle('No lockfile pins it')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByLabelText('Own packages only'));
+        expect(packageNames()).toEqual(['@acme/uiown']);
+    });
+
+    it('offers no own-package filter when the policy names none', async () => {
+        render(<DependenciesPage />);
+        await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+        expect(screen.queryByLabelText('Own packages only')).not.toBeInTheDocument();
+    });
 });

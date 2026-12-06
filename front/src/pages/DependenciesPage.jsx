@@ -267,6 +267,7 @@ function PackageRow({ pkg, open, onToggle }) {
                     <button type="button" className="flex items-center gap-2 text-left text-gray-900 font-medium" aria-expanded={open}>
                         {open ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
                         {pkg.name}
+                        {pkg.own && <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-xs font-medium text-blue-700">own</span>}
                     </button>
                 </td>
                 <td className="px-4 py-2 text-gray-500">{pkg.ecosystem}</td>
@@ -281,10 +282,13 @@ function PackageRow({ pkg, open, onToggle }) {
                         )}
                     </div>
                 </td>
+                <td className="px-4 py-2 text-right tabular-nums text-gray-700" title={pkg.resolved_versions?.join(', ') || 'No lockfile pins it'}>
+                    {pkg.resolved_versions?.length > 0 ? pkg.resolved_versions.length : <span className="text-gray-400">-</span>}
+                </td>
             </tr>
             {open && (
                 <tr className="bg-gray-50/60">
-                    <td colSpan={4} className="px-10 py-2">
+                    <td colSpan={5} className="px-10 py-2">
                         <ul className="space-y-1">
                             {pkg.usages.map(u => (
                                 <li key={`${u.repo}:${u.manifest}:${u.scope}`} className="flex flex-wrap items-baseline gap-x-3 text-xs">
@@ -312,6 +316,7 @@ export function DependenciesPage() {
     const [ecosystem, setEcosystem] = useState('all');
     const [sharedOnly, setSharedOnly] = useState(false);
     const [divergentOnly, setDivergentOnly] = useState(false);
+    const [ownOnly, setOwnOnly] = useState(false);
     const [openRows, setOpenRows] = useState(new Set());
 
     const load = async () => {
@@ -329,15 +334,17 @@ export function DependenciesPage() {
     const packages = data?.packages || [];
     const runtimes = data?.runtimes || [];
     const ecosystems = useMemo(() => [...new Set(packages.map(p => p.ecosystem))].sort(), [packages]);
+    const hasOwn = useMemo(() => packages.some(p => p.own), [packages]);
 
     const filtered = useMemo(() => {
         const base = packages.filter(p =>
             (ecosystem === 'all' || p.ecosystem === ecosystem) &&
             (!sharedOnly || p.repo_count > 1) &&
-            (!divergentOnly || p.divergent)
+            (!divergentOnly || p.divergent) &&
+            (!ownOnly || p.own)
         );
         return fuzzyFilter(base, search, p => p.name);
-    }, [packages, search, ecosystem, sharedOnly, divergentOnly]);
+    }, [packages, search, ecosystem, sharedOnly, divergentOnly, ownOnly]);
 
     if (error) return <ErrorState variant="page" message={error} onRetry={load} />;
 
@@ -400,6 +407,7 @@ export function DependenciesPage() {
                             </Select>
                             <Checkbox label="Used in 2+ repos" checked={sharedOnly} onChange={(e) => setSharedOnly(e.target.checked)} />
                             <Checkbox label="Divergent majors only" checked={divergentOnly} onChange={(e) => setDivergentOnly(e.target.checked)} />
+                            {hasOwn && <Checkbox label="Own packages only" checked={ownOnly} onChange={(e) => setOwnOnly(e.target.checked)} />}
                             <span className="ml-auto text-xs text-gray-500 tabular-nums">
                                 {filtered.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${filtered.length}` : `${filtered.length} packages`}
                             </span>
@@ -411,6 +419,7 @@ export function DependenciesPage() {
                                     <th className="px-4 py-2 text-left font-semibold">Ecosystem</th>
                                     <th className="px-4 py-2 text-right font-semibold">Repos</th>
                                     <th className="px-4 py-2 text-left font-semibold">Major versions</th>
+                                    <th className="px-4 py-2 text-right font-semibold" title="Distinct versions pinned in lockfiles">Pinned versions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
@@ -419,7 +428,7 @@ export function DependenciesPage() {
                                     return <PackageRow key={key} pkg={pkg} open={openRows.has(key)} onToggle={() => toggleRow(key)} />;
                                 })}
                                 {filtered.length === 0 && (
-                                    <tr><td colSpan={4} className="px-4 py-6 text-center text-gray-400">No packages match</td></tr>
+                                    <tr><td colSpan={5} className="px-4 py-6 text-center text-gray-400">No packages match</td></tr>
                                 )}
                             </tbody>
                         </table>

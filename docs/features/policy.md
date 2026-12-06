@@ -60,6 +60,9 @@ signals:
   openssf_scorecard: true   # fetch the OpenSSF Scorecard of public repos
   known_vulnerabilities: true   # look the versions pinned in lockfiles up in the OSV database
 
+dependencies:
+  own: ['@acme/*', 'acme-*']    # the packages you publish yourself, by name
+
 templates:                  # the file that fixes a check, opened as a pull request
   codeowners:               # a standards check, or a custom check with `files`
     path: .github/CODEOWNERS
@@ -105,3 +108,5 @@ To keep the policy **under version control**, put it in a file and point `POLICY
 The OpenSSF Scorecard is off unless the policy turns it on. When on, each sync asks `api.securityscorecards.dev` about your **public** repos (their names are sent to that service; private repos are never asked about) and shows the score and its weakest checks on the repo.
 
 Known vulnerabilities are off unless the policy turns them on too. When on, each sync sends the name and version of every package pinned in a repo's lockfiles to `api.osv.dev` (the OSV database; the name of the repo is never sent, and this covers private repos) and keeps what comes back: advisory, severity and the version that fixes it. The repo shows its worst findings, and the **Dependencies** page lists them across repos with the repos each one is in. It adds one request per 1000 pinned packages and one per advisory not seen before.
+
+`dependencies.own` tells the **Dependencies** page which packages are yours: names or patterns (`*` matches anything but `/`, so `@acme/*` is a whole scope). They get an **own** mark and a filter of their own, to see which repos are behind on what you publish. It changes nothing else, and applies at once, without a sync.
