@@ -1,5 +1,6 @@
 import type { SignalCollector } from './types';
 import { isUnavailable } from './types';
+import { isCommunityFile, type CommunityFileKey } from '../../domain/remediation';
 
 export interface StandardsInput {
   description?: string | null;
@@ -28,15 +29,8 @@ export interface StandardsResult {
   total: number;
 }
 
-// Locations GitHub recognizes for community files.
-const COMMUNITY_DIRS = ['', '.github/', 'docs/'];
-
-function hasCommunityFile(paths: Set<string>, names: RegExp): boolean {
-  for (const path of paths) {
-    const dir = COMMUNITY_DIRS.find(d => path.toLowerCase().startsWith(d) && !path.slice(d.length).includes('/'));
-    if (dir === undefined) continue;
-    if (names.test(path.slice(dir.length))) return true;
-  }
+function hasCommunityFile(paths: Set<string>, key: CommunityFileKey): boolean {
+  for (const path of paths) if (isCommunityFile(path, key)) return true;
   return false;
 }
 
@@ -48,7 +42,7 @@ function hasCommunityFile(paths: Set<string>, names: RegExp): boolean {
 export function analyzeStandards(input: StandardsInput): StandardsResult {
   const paths = new Set(input.paths);
   const isPublic = input.isPrivate === false;
-  const hasLicenseFile = hasCommunityFile(paths, /^(licen[sc]e|copying)(\.|$)/i);
+  const hasLicenseFile = hasCommunityFile(paths, 'license');
 
   const checks: StandardCheck[] = [
     {
@@ -75,7 +69,7 @@ export function analyzeStandards(input: StandardsInput): StandardsResult {
     {
       key: 'codeowners',
       label: 'CODEOWNERS',
-      passed: hasCommunityFile(paths, /^codeowners$/i),
+      passed: hasCommunityFile(paths, 'codeowners'),
       applicable: true,
       hint: 'Add a CODEOWNERS file to route reviews',
     },
@@ -89,14 +83,14 @@ export function analyzeStandards(input: StandardsInput): StandardsResult {
     {
       key: 'security',
       label: 'Security policy',
-      passed: hasCommunityFile(paths, /^security\.(md|rst|txt)$/i),
+      passed: hasCommunityFile(paths, 'security'),
       applicable: isPublic,
       hint: 'Add a SECURITY.md explaining how to report vulnerabilities',
     },
     {
       key: 'contributing',
       label: 'Contributing guide',
-      passed: hasCommunityFile(paths, /^contributing(\.(md|rst|txt))?$/i),
+      passed: hasCommunityFile(paths, 'contributing'),
       applicable: isPublic,
       hint: 'Add a CONTRIBUTING.md',
     },

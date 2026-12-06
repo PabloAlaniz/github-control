@@ -303,6 +303,49 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'plan_fix',
+    description: 'Dry run of fixing a failing file check (security policy, contributing guide, CODEOWNERS, license, or a custom check of the policy) with a pull request: which repos lack the file by the last sync, and the file each one would get. Without "check", lists the checks that have a template. Changes nothing.',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        check: { type: 'string', description: 'Check id, e.g. "security"; leave out to list the fixable checks' },
+        repos: { type: 'array', items: repoArg, description: 'Only these repos (default: every tracked repo)' },
+      },
+    },
+    async run(args, api) {
+      if (args.check === undefined) return ask(api, 'GET', '/api/remediation');
+      if (typeof args.check !== 'string') throw new ToolError('"check" must be a check id');
+      const repos = Array.isArray(args.repos) ? args.repos.map(repoPath) : undefined;
+      const plan = await ask(api, 'POST', '/api/remediation/plan', { check: args.check, repos });
+      // The file is the same for every repo but for its variables: show it once.
+      const sample = plan.repos.find((repo: Json) => repo.content)?.content ?? null;
+      return {
+        ...plan,
+        sample,
+        repos: plan.repos.filter((repo: Json) => repo.state !== 'not_applicable').map(({ content: _content, ...rest }: Json) => rest),
+      };
+    },
+  },
+  {
+    name: 'open_fix_prs',
+    description: 'Open a pull request in each given repo adding the file that a check lacks, written from the policy\'s template (see plan_fix). Writes to GitHub: run plan_fix first and confirm with the user. Each repo is checked again first and skipped when the file is there, it is archived, or a pull request from an earlier run exists.',
+    readOnly: false,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        check: { type: 'string', description: 'Check id, e.g. "security"' },
+        repos: { type: 'array', items: repoArg, description: 'Repos to open the pull request in (50 at most)' },
+      },
+      required: ['check', 'repos'],
+    },
+    async run(args, api) {
+      if (typeof args.check !== 'string') throw new ToolError('"check" must be a check id');
+      if (!Array.isArray(args.repos) || args.repos.length === 0) throw new ToolError('"repos" must list at least one "owner/name"');
+      return ask(api, 'POST', '/api/remediation/apply', { check: args.check, repos: args.repos.map(repoPath) });
+    },
+  },
+  {
     name: 'update_repo',
     description: 'Record a decision about a repository in the dashboard: its priority, the next action, or notes. Changes the dashboard only, never GitHub.',
     readOnly: false,

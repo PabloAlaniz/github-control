@@ -22,7 +22,7 @@ The four keys of DORA, computed from the same history, with no setup and no extr
 | Change failure rate | Share of those changes that are a revert or a hotfix | 5 % or less / 10 % / 15 % / more |
 | Time to restore | Median time from a change to the revert that undoes it | under an hour / a day / a week / more |
 
-Changes by bots are left out, so dependency updates do not inflate the numbers. A change counts as failed when the first line of a commit message or the branch of its pull request matches one of the `delivery.failure_patterns` of the [policy](policy.md); by default, GitHub's `Revert "…"` messages and `hotfix/` branches. Time to restore needs a revert that names what it undoes: git's "This reverts commit <sha>." or GitHub's "Reverts owner/repo#12".
+Changes by bots are left out, so dependency updates do not inflate the numbers. A change counts as failed when the first line of a commit message or the branch of its pull request matches one of the `delivery.failure_patterns` of the [policy](policy.md); by default, GitHub's `Revert "…"` messages and `hotfix/` branches. Time to restore needs a revert that names what it undoes: git's `This reverts commit <sha>.` or GitHub's `Reverts owner/repo#12`.
 
 ```yaml
 delivery:

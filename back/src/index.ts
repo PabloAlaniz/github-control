@@ -44,6 +44,7 @@ import { runLocSync, type LocSyncOptions } from './services/loc-sync.service';
 const WORKER_LOC_BUDGET: LocSyncOptions = { maxRepos: 2, maxBlobFetches: 30, tarballMaxKb: 20_000 };
 import { apiKeyAuth } from './middleware/auth';
 import { demoGuard } from './middleware/demo';
+import { remediationRoutes } from './routes/remediation';
 import { onError } from './lib/error-handler';
 
 const app = new Hono<HttpEnv>();
@@ -133,6 +134,7 @@ app.route('/api/repos', readmeRoutes);
 app.route('/api/repos', signalsRoutes);
 app.route('/api/repos', branchesRoutes);
 app.route('/api/repos', configRoutes);
+app.route('/api/remediation', remediationRoutes);
 app.route('/api/groups', groupsRoutes);
 app.route('/api/views', viewsRoutes);
 app.route('/api/saved-views', savedViewsRoutes);

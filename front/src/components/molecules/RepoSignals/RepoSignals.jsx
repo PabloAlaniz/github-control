@@ -51,7 +51,17 @@ function CheckIcon({ check }) {
     return <HelpCircle size={14} className="text-gray-300 flex-shrink-0" aria-label="Unknown" />;
 }
 
-function StandardsCard({ data }) {
+/** "Fix with PR" next to a failing check that has a template in the policy. */
+function FixLink({ check, onFix }) {
+    if (!check || !onFix) return null;
+    return (
+        <button type="button" onClick={() => onFix(check)} className="ml-1 text-blue-600 hover:underline whitespace-nowrap" title={`Open a pull request adding ${check.path}`}>
+            Fix with PR
+        </button>
+    );
+}
+
+function StandardsCard({ data, fixable, onFix }) {
     return (
         <SignalCard title="Standards" summary={`${data.passed}/${data.total}`}>
             <ul className="space-y-1">
@@ -62,7 +72,10 @@ function StandardsCard({ data }) {
                             {check.label}
                             {!check.applicable && <span className="italic"> — n/a (private repo)</span>}
                             {check.applicable && check.passed === false && (
-                                <span className="block text-gray-400">{check.hint}</span>
+                                <span className="block text-gray-400">
+                                    {check.hint}
+                                    <FixLink check={fixable?.get(check.key)} onFix={onFix} />
+                                </span>
                             )}
                         </span>
                     </li>
@@ -73,7 +86,7 @@ function StandardsCard({ data }) {
 }
 
 /** The policy's own checks (see the Policy page). */
-function PolicyCard({ data }) {
+function PolicyCard({ data, fixable, onFix }) {
     return (
         <SignalCard title="Policy checks" summary={`${data.passed}/${data.total}`}>
             <ul className="space-y-1">
@@ -83,6 +96,7 @@ function PolicyCard({ data }) {
                         <span className={cn(check.passed === null ? 'text-gray-400' : 'text-gray-700')}>
                             {check.label}
                             {check.passed === null && <span className="italic"> — n/a</span>}
+                            {check.passed === false && <FixLink check={fixable?.get(check.id)} onFix={onFix} />}
                         </span>
                     </li>
                 ))}
@@ -477,7 +491,7 @@ function DependenciesCard({ data }) {
 }
 
 /** Repo signals panel (expanded row): one card per synced signal type. */
-export function RepoSignals({ repo, onSync, syncing = false, onCleanupBranches, onApplyConfig, applyingConfig = false }) {
+export function RepoSignals({ repo, onSync, syncing = false, onCleanupBranches, onApplyConfig, applyingConfig = false, fixable, onFix }) {
     const signals = repo.signals || {};
     const checkedAt = signalsCheckedAt(repo);
     const hasAny = Object.keys(signals).length > 0;
@@ -508,14 +522,14 @@ export function RepoSignals({ repo, onSync, syncing = false, onCleanupBranches, 
             </div>
             {hasAny ? (
                 <div className="flex flex-wrap gap-3">
-                    {signals.standards?.checks && <StandardsCard data={signals.standards} />}
+                    {signals.standards?.checks && <StandardsCard data={signals.standards} fixable={fixable} onFix={onFix} />}
                     {signals.security && <SecurityCard data={signals.security} />}
                     {signals.ci && <CiCard data={signals.ci} />}
                     {signals.release && <ReleaseCard data={signals.release} />}
                     {signals.branches && <BranchesCard data={signals.branches} onCleanup={onCleanupBranches} />}
                     {signals.config && <ConfigCard data={signals.config} onApply={onApplyConfig} applying={applyingConfig} />}
                     {signals.dependencies && <DependenciesCard data={signals.dependencies} />}
-                    {signals.policy?.checks?.length > 0 && <PolicyCard data={signals.policy} />}
+                    {signals.policy?.checks?.length > 0 && <PolicyCard data={signals.policy} fixable={fixable} onFix={onFix} />}
                     {signals.vulnerabilities?.enabled && <VulnerabilitiesCard data={signals.vulnerabilities} />}
                     {signals.scorecard?.enabled && <ScorecardCard data={signals.scorecard} repoFullName={repo.fullName} />}
                 </div>

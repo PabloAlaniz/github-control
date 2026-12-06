@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_WEIGHTS, buildPolicy, globToRegExp, parsePolicyDocument, policyBaseline, resolvePolicy, runCustomChecks, serializePolicy,
 } from '@back/domain/policy';
+import { DEFAULT_TEMPLATES } from '@back/domain/remediation';
 import { computeHealthScore } from '@back/lib/analyzers/healthScore';
 
 const YAML = `
@@ -54,6 +55,7 @@ describe('policy document', () => {
       growth: { backfillDays: 90 },
       delivery: { failurePatterns: ['^Revert\\b', '^hotfix([/_-]|\\b)'] },
       signals: { scorecard: true, vulnerabilities: false },
+      templates: DEFAULT_TEMPLATES,
     });
   });
 

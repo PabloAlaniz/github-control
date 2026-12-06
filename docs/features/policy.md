@@ -59,6 +59,12 @@ delivery:                   # the delivery metrics, on the Growth page
 signals:
   openssf_scorecard: true   # fetch the OpenSSF Scorecard of public repos
   known_vulnerabilities: true   # look the versions pinned in lockfiles up in the OSV database
+
+templates:                  # the file that fixes a check, opened as a pull request
+  codeowners:               # a standards check, or a custom check with `files`
+    path: .github/CODEOWNERS
+    content: |
+      * @{{owner}}
 ```
 
 A rule watches exactly one condition:
@@ -79,6 +85,14 @@ A rule watches exactly one condition:
 `activity` sets what the **Status** filter of the sidebar and the dot on each repo card mean: a repo is Active under `active_days` since its last commit, Abandoned from `abandoned_days` on (or when it has no commit date) and Inactive in between. The **Only stale** checkbox and the Stale badge follow it too: they mark repos with commits that are no longer Active. `active_days` must be less than `abandoned_days`.
 
 `attribution`, `growth` and `delivery` drive the [Growth](growth.md) page. Changing `attribution` re-attributes the stored history at once; raising `backfill_days` makes the next syncs fetch the older history.
+
+## Fix with a pull request
+
+A check that a single file makes pass can be fixed from the dashboard: **Fix with PR** next to the failing check in a repo's signals, or in the bar that appears when repos are selected. It opens one pull request per repo adding the file, from the check's template; nothing is merged, and the pull requests show up in the [Inbox](inbox.md) like any other.
+
+`templates` maps a check id to the file: `codeowners`, `license`, `security` and `contributing` from the standards checklist, or the id of a custom check with `files` (the path must match one of them). `security` and `contributing` have a built-in template that the policy can replace; `codeowners` and `license` have none, because only you know who owns the code and under which license it is. The content can use `{{owner}}`, `{{repo}}`, `{{full_name}}`, `{{default_branch}}` and `{{year}}`.
+
+The window first shows a dry run, from what the last sync stored: the repos that lack the file and the file each would get. Opening the pull requests asks for confirmation, needs write access to the repos, and checks every repo on GitHub again before writing: it skips one that is archived, already has the file, or where the check does not apply. Each fix uses the branch `github-control/add-<check>`, so running it twice opens nothing new; if you close a pull request without merging it, the branch left behind keeps that repo from being asked again until you delete it. Every pull request opened is logged in the activity log.
 
 Rule alerts show up with the others, as the kind "Policy rule", and go to the same channels.
 
