@@ -261,6 +261,9 @@ function Vulnerabilities() {
     );
 }
 
+/** Major versions behind the latest, in the repo that declares the oldest. */
+const behindOf = (pkg) => Math.max(0, ...pkg.usages.map(u => u.behind ?? 0));
+
 const files = (count) => `${count} file${count === 1 ? '' : 's'}`;
 
 /** "12 files", with what is behind the number on hover. */
@@ -302,10 +305,23 @@ function PackageRow({ pkg, open, onToggle }) {
                         ? <span title={importsTitle(pkg.imports)}>{pkg.imports.files + pkg.imports.test_files === 0 ? <span className="text-gray-500">none found</span> : files(pkg.imports.files)}</span>
                         : <span className="text-gray-400" title="Source files not read yet, or imports are not read for this ecosystem">-</span>}
                 </td>
+                <td className="px-4 py-2">
+                    {pkg.latest ? (
+                        <span className="flex flex-wrap items-center gap-1">
+                            <span className="font-mono text-xs text-gray-700" title={pkg.latest.published_at ? `Last release seen ${pkg.latest.published_at.slice(0, 10)}` : undefined}>{pkg.latest.latest}</span>
+                            {behindOf(pkg) > 0 && (
+                                <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700" title="Major versions behind, in the repo furthest behind">{behindOf(pkg)} behind</span>
+                            )}
+                            {pkg.latest.deprecated && (
+                                <span className="rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-700" title={pkg.latest.deprecated}>deprecated</span>
+                            )}
+                        </span>
+                    ) : <span className="text-gray-400">-</span>}
+                </td>
             </tr>
             {open && (
                 <tr className="bg-gray-50/60">
-                    <td colSpan={6} className="px-10 py-2">
+                    <td colSpan={7} className="px-10 py-2">
                         <ul className="space-y-1">
                             {pkg.usages.map(u => (
                                 <li key={`${u.repo}:${u.manifest}:${u.scope}`} className="flex flex-wrap items-baseline gap-x-3 text-xs">
@@ -315,6 +331,7 @@ function PackageRow({ pkg, open, onToggle }) {
                                         <span className="font-mono text-gray-500" title="Version pinned in the lockfile">→ {u.resolved.join(', ')}</span>
                                     )}
                                     <span className="text-gray-400">{u.scope} · {u.manifest}</span>
+                                    {u.behind > 0 && <span className="text-amber-700">{u.behind} major{u.behind === 1 ? '' : 's'} behind</span>}
                                     {u.imports && (
                                         <span className="text-gray-500" title={importsTitle(u.imports)}>
                                             {u.imports.files + u.imports.test_files === 0 ? 'no imports found' : `imported in ${files(u.imports.files)}`}
@@ -340,6 +357,7 @@ export function DependenciesPage() {
     const [divergentOnly, setDivergentOnly] = useState(false);
     const [ownOnly, setOwnOnly] = useState(false);
     const [rarelyOnly, setRarelyOnly] = useState(false);
+    const [behindOnly, setBehindOnly] = useState(false);
     const [openRows, setOpenRows] = useState(new Set());
 
     const load = async () => {
@@ -359,6 +377,7 @@ export function DependenciesPage() {
     const ecosystems = useMemo(() => [...new Set(packages.map(p => p.ecosystem))].sort(), [packages]);
     const hasOwn = useMemo(() => packages.some(p => p.own), [packages]);
     const hasImports = useMemo(() => packages.some(p => p.imports), [packages]);
+    const hasLatest = useMemo(() => packages.some(p => p.latest), [packages]);
 
     const filtered = useMemo(() => {
         const base = packages.filter(p =>
@@ -366,10 +385,11 @@ export function DependenciesPage() {
             (!sharedOnly || p.repo_count > 1) &&
             (!divergentOnly || p.divergent) &&
             (!ownOnly || p.own) &&
-            (!rarelyOnly || (p.imports && p.imports.files <= RARELY_IMPORTED))
+            (!rarelyOnly || (p.imports && p.imports.files <= RARELY_IMPORTED)) &&
+            (!behindOnly || (p.latest && (behindOf(p) > 0 || p.latest.deprecated)))
         );
         return fuzzyFilter(base, search, p => p.name);
-    }, [packages, search, ecosystem, sharedOnly, divergentOnly, ownOnly, rarelyOnly]);
+    }, [packages, search, ecosystem, sharedOnly, divergentOnly, ownOnly, rarelyOnly, behindOnly]);
 
     if (error) return <ErrorState variant="page" message={error} onRetry={load} />;
 
@@ -434,6 +454,7 @@ export function DependenciesPage() {
                             <Checkbox label="Divergent majors only" checked={divergentOnly} onChange={(e) => setDivergentOnly(e.target.checked)} />
                             {hasOwn && <Checkbox label="Own packages only" checked={ownOnly} onChange={(e) => setOwnOnly(e.target.checked)} />}
                             {hasImports && <Checkbox label={`Imported in ${RARELY_IMPORTED} files or fewer`} checked={rarelyOnly} onChange={(e) => setRarelyOnly(e.target.checked)} />}
+                            {hasLatest && <Checkbox label="Behind or deprecated" checked={behindOnly} onChange={(e) => setBehindOnly(e.target.checked)} />}
                             <span className="ml-auto text-xs text-gray-500 tabular-nums">
                                 {filtered.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${filtered.length}` : `${filtered.length} packages`}
                             </span>
@@ -447,6 +468,7 @@ export function DependenciesPage() {
                                     <th className="px-4 py-2 text-left font-semibold">Major versions</th>
                                     <th className="px-4 py-2 text-right font-semibold" title="Distinct versions pinned in lockfiles">Pinned versions</th>
                                     <th className="px-4 py-2 text-right font-semibold" title="Source files that import it, tests aside, in the repos whose files were read (JavaScript, TypeScript and Python)">Imported in</th>
+                                    <th className="px-4 py-2 text-left font-semibold" title="What npm or PyPI serves by default, as of the last sync">Latest</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
@@ -455,10 +477,17 @@ export function DependenciesPage() {
                                     return <PackageRow key={key} pkg={pkg} open={openRows.has(key)} onToggle={() => toggleRow(key)} />;
                                 })}
                                 {filtered.length === 0 && (
-                                    <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-400">No packages match</td></tr>
+                                    <tr><td colSpan={7} className="px-4 py-6 text-center text-gray-400">No packages match</td></tr>
                                 )}
                             </tbody>
                         </table>
+                        {data.latest_versions && !hasLatest && (
+                            <p className="border-t border-gray-100 px-4 py-2 text-xs text-gray-500">
+                                {data.latest_versions.enabled
+                                    ? 'Latest versions are turned on in the policy. They appear after the next sync.'
+                                    : <>Latest versions are off. Add <code className="rounded bg-gray-100 px-1 font-mono text-xs">signals: {'{'} latest_versions: true {'}'}</code> to the policy to look them up: the names of npm and PyPI packages are sent to their registries, never the name of a repo.</>}
+                            </p>
+                        )}
                     </Card>
                 </div>
             )}

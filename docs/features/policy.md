@@ -59,9 +59,11 @@ delivery:                   # the delivery metrics, on the Growth page
 signals:
   openssf_scorecard: true   # fetch the OpenSSF Scorecard of public repos
   known_vulnerabilities: true   # look the versions pinned in lockfiles up in the OSV database
+  latest_versions: true         # ask npm and PyPI for the latest version of each declared package
 
 dependencies:
   own: ['@acme/*', 'acme-*']    # the packages you publish yourself, by name
+  private: ['@acme/internal-*'] # packages never asked about in a public registry
 
 templates:                  # the file that fixes a check, opened as a pull request
   codeowners:               # a standards check, or a custom check with `files`
@@ -108,5 +110,7 @@ To keep the policy **under version control**, put it in a file and point `POLICY
 The OpenSSF Scorecard is off unless the policy turns it on. When on, each sync asks `api.securityscorecards.dev` about your **public** repos (their names are sent to that service; private repos are never asked about) and shows the score and its weakest checks on the repo.
 
 Known vulnerabilities are off unless the policy turns them on too. When on, each sync sends the name and version of every package pinned in a repo's lockfiles to `api.osv.dev` (the OSV database; the name of the repo is never sent, and this covers private repos) and keeps what comes back: advisory, severity and the version that fixes it. The repo shows its worst findings, and the **Dependencies** page lists them across repos with the repos each one is in. It adds one request per 1000 pinned packages and one per advisory not seen before.
+
+Latest versions are off unless the policy turns them on as well. When on, each sync asks `registry.npmjs.org` and `pypi.org` about the npm and PyPI packages a repo declares: the name of each package is sent (never the name of the repo, nor a version), and this covers private repos. What comes back is the latest version, when a release was last seen, and whether the maintainers deprecated it, yanked it or marked it inactive. The **Dependencies** page then shows how many major versions behind each repo declares it. A package is asked about once per sync, however many repos declare it. List in `dependencies.private` the names or patterns of packages that must never be asked about, such as the ones in a private registry; a package declared from a workspace, a path, a git repo or a URL is never asked about either.
 
 `dependencies.own` tells the **Dependencies** page which packages are yours: names or patterns (`*` matches anything but `/`, so `@acme/*` is a whole scope). They get an **own** mark and a filter of their own, to see which repos are behind on what you publish. It changes nothing else, and applies at once, without a sync.

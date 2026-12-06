@@ -316,4 +316,46 @@ describe('DependenciesPage', () => {
         await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
         expect(screen.queryByLabelText('Imported in 2 files or fewer')).not.toBeInTheDocument();
     });
+
+    it('shows the latest version, how far behind the repos are and deprecations', async () => {
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            latest_versions: { enabled: true, repos_checked: 2 },
+            packages: [
+                {
+                    ...payload.packages[0], latest: { latest: '19.1.0', major: '19', published_at: '2026-06-01T00:00:00.000Z', deprecated: null },
+                    usages: [{ ...payload.packages[0].usages[0], behind: 2 }, { ...payload.packages[0].usages[1], behind: 1 }],
+                },
+                { ...payload.packages[1], latest: { latest: '1.6.1', major: '1', published_at: null, deprecated: 'Moved to another name' }, usages: payload.packages[1].usages.map(u => ({ ...u, behind: 0 })) },
+                { ...payload.packages[2], latest: { latest: '0.110.3', major: '0.110', published_at: null, deprecated: null }, usages: payload.packages[2].usages.map(u => ({ ...u, behind: 0 })) },
+            ],
+        }));
+        render(<DependenciesPage />);
+        await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+
+        expect(screen.getByText('19.1.0')).toHaveAttribute('title', 'Last release seen 2026-06-01');
+        expect(screen.getByText('2 behind')).toBeInTheDocument();
+        expect(screen.getByText('deprecated')).toHaveAttribute('title', 'Moved to another name');
+        expect(screen.queryByText(/Latest versions are/)).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByText('react'));
+        expect(screen.getByText('2 majors behind')).toBeInTheDocument();
+        expect(screen.getByText('1 major behind')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByLabelText('Behind or deprecated'));
+        expect(screen.queryByText('fastapi')).not.toBeInTheDocument();
+        expect(screen.getByText('vitest')).toBeInTheDocument();
+    });
+
+    it('says how to turn latest versions on, or that they are coming', async () => {
+        api.apiFetch.mockReturnValue(respond({ ...payload, latest_versions: { enabled: false, repos_checked: 0 } }));
+        const { unmount } = render(<DependenciesPage />);
+        await waitFor(() => expect(screen.getByText(/Latest versions are off/)).toBeInTheDocument());
+        expect(screen.queryByLabelText('Behind or deprecated')).not.toBeInTheDocument();
+        unmount();
+
+        api.apiFetch.mockReturnValue(respond({ ...payload, latest_versions: { enabled: true, repos_checked: 0 } }));
+        render(<DependenciesPage />);
+        await waitFor(() => expect(screen.getByText(/They appear after the next sync/)).toBeInTheDocument());
+    });
 });

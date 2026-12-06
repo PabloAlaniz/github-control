@@ -1,6 +1,7 @@
 import type { AppContext } from '../application/context';
 import type { SignalRecord } from '../application/ports/storage';
 import { globToRegExp, resolvePolicy } from '../domain/policy';
+import { majorOf } from '../lib/signals/manifests';
 import { compareVersions } from '../lib/signals/vulnerabilities';
 import { indexUsage, type PackageImports, type UsageRow } from '../lib/usage/resolve';
 
@@ -8,6 +9,8 @@ interface Usage {
   repo: string; version: string; major: string | null; scope: string; manifest: string; resolved: string[];
   /** What the repo's code imports of it. Null when its files were not read yet, or the ecosystem's imports are not read. */
   imports: PackageImports | null;
+  /** Major versions behind the registry's latest. Null when that is not known. */
+  behind: number | null;
 }
 
 type LockRow = [ecosystem: string, name: string, version: string];
@@ -34,15 +37,18 @@ function resolvedVersions(locks: SignalRecord[]): Map<string, string[]> {
  * runtimes each repo declares.
  */
 export async function buildDependencyInventory(ctx: AppContext, now: Date = new Date()) {
-  const [records, repos, locks, usage] = await Promise.all([
+  const [records, repos, locks, usage, registry] = await Promise.all([
     ctx.storage.signals.listSignals('dependencies'),
     ctx.storage.repos.listRepos(),
     ctx.storage.signals.listSignals('lockfile'),
     ctx.storage.signals.listSignals('usage'),
+    ctx.storage.signals.listSignals('registry'),
   ]);
+  const policy = resolvePolicy(ctx.config);
+  const latest = latestVersions(registry);
   const resolved = resolvedVersions(locks);
   const importsOf = new Map(usage.map((record) => [record.full_name, indexUsage((record.data.items ?? []) as UsageRow[])]));
-  const ownPatterns = resolvePolicy(ctx.config).dependencies.own.map(globToRegExp);
+  const ownPatterns = policy.dependencies.own.map(globToRegExp);
   const active = new Set(repos.map((repo) => repo.full_name as string));
   const synced = records.filter((record) => active.has(record.full_name));
   const today = now.toISOString().slice(0, 10);
@@ -52,7 +58,9 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
     for (const item of (record.data.items ?? []) as Record<string, any>[]) {
       const key = `${item.ecosystem}\n${item.name}`;
       const entry = packages.get(key) ?? { ecosystem: item.ecosystem, name: item.name, usages: [] as Usage[] };
+      const newest = latest.get(`${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`);
       entry.usages.push({
+        behind: newest ? majorsBehind(item.major ?? null, newest.latest) : null,
         repo: record.full_name, version: item.version, major: item.major ?? null,
         scope: item.scope, manifest: item.manifest,
         resolved: resolved.get(`${record.full_name}\n${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`) ?? [],
@@ -67,6 +75,11 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
     repos_synced: synced.length,
     /** Repos with a lockfile, and how many pinned packages they add up to. */
     locked: { repos: lockedRepos.length, packages: lockedRepos.reduce((sum, record) => sum + (Number(record.data.total) || 0), 0) },
+    /** Whether the policy asks the registries for latest versions, and how many repos were asked about. */
+    latest_versions: {
+      enabled: policy.signals.registry,
+      repos_checked: registry.filter((record) => active.has(record.full_name) && record.data.enabled === true).length,
+    },
     packages: [...packages.values()]
       .map((pkg) => {
         const majors = [...new Set(pkg.usages.map((u) => u.major).filter((m): m is string => !!m))].sort();
@@ -83,6 +96,8 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
           /** Every distinct version the lockfiles pin for it, oldest first. */
           resolved_versions: [...new Set(pkg.usages.flatMap((u) => u.resolved))].sort(compareVersions),
           imports: totalImports(pkg.usages),
+          /** What the public registry serves by default. Null when it was not asked, or does not know the package. */
+          latest: latest.get(`${pkg.ecosystem}\n${normalize(pkg.ecosystem, pkg.name)}`) ?? null,
           usages: pkg.usages,
         };
       })
@@ -95,6 +110,37 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
         eol: runtime.eolDate ? runtime.eolDate <= today : null,
       }))),
   };
+}
+
+interface Latest { latest: string; major: string | null; published_at: string | null; deprecated: string | null }
+
+/** `ecosystem \n name` → what the registries said, from whichever repo was asked last. */
+function latestVersions(records: SignalRecord[]): Map<string, Latest> {
+  const byPackage = new Map<string, Latest>();
+  const oldestFirst = [...records].sort((a, b) => String(a.checked_at).localeCompare(String(b.checked_at)));
+  for (const record of oldestFirst) {
+    for (const item of (record.data.items ?? []) as Record<string, any>[]) {
+      byPackage.set(`${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`, {
+        latest: item.latest, major: majorOf(item.latest), published_at: item.published_at ?? null, deprecated: item.deprecated ?? null,
+      });
+    }
+  }
+  return byPackage;
+}
+
+/**
+ * How many major versions a declaration is behind the latest one: 0 when it is
+ * on it. Before 1.0 every minor counts as one step, whatever the distance.
+ * Null when the declaration names no version.
+ */
+export function majorsBehind(declared: string | null, latest: string): number | null {
+  const newest = majorOf(latest);
+  if (!declared || !newest) return null;
+  const [have, want] = [parseInt(declared, 10), parseInt(newest, 10)];
+  if (have !== want) return Math.max(0, want - have);
+  if (have >= 1) return 0;
+  // Both before 1.0: "0.110" against "0.115".
+  return Number(declared.split('.')[1] ?? 0) < Number(newest.split('.')[1] ?? 0) ? 1 : 0;
 }
 
 /**

@@ -18,7 +18,7 @@ vi.mock('@back/lib/github/client', () => ({
 
 import app from '@back/index';
 import type { Storage } from '@back/application/ports/storage';
-import { buildDependencyInventory } from '@back/services/dependency.service';
+import { buildDependencyInventory, majorsBehind } from '@back/services/dependency.service';
 
 let env: any;
 let storage: Storage;
@@ -59,10 +59,10 @@ describe('dependencies', () => {
       expect(body.packages).toEqual([
         {
           ecosystem: 'npm', name: 'react', own: false, repo_count: 2, majors: ['17', '18'], divergent: true,
-          specs: ['^17.0.2', '^18.2.0'], resolved_versions: [], imports: null,
+          specs: ['^17.0.2', '^18.2.0'], resolved_versions: [], imports: null, latest: null,
           usages: [
-            { repo: 'acme/a', version: '^17.0.2', major: '17', scope: 'prod', manifest: 'package.json', resolved: [], imports: null },
-            { repo: 'acme/b', version: '^18.2.0', major: '18', scope: 'prod', manifest: 'package.json', resolved: [], imports: null },
+            { repo: 'acme/a', version: '^17.0.2', major: '17', scope: 'prod', manifest: 'package.json', resolved: [], imports: null, behind: null },
+            { repo: 'acme/b', version: '^18.2.0', major: '18', scope: 'prod', manifest: 'package.json', resolved: [], imports: null, behind: null },
           ],
         },
         expect.objectContaining({ name: 'vite', repo_count: 1, majors: [], divergent: false }),
@@ -73,7 +73,9 @@ describe('dependencies', () => {
     });
 
     it('returns empty lists when nothing was synced', async () => {
-      expect(await (await request('/api/dependencies')).json()).toEqual({ repos_synced: 0, locked: { repos: 0, packages: 0 }, packages: [], runtimes: [] });
+      expect(await (await request('/api/dependencies')).json()).toEqual({
+        repos_synced: 0, locked: { repos: 0, packages: 0 }, latest_versions: { enabled: false, repos_checked: 0 }, packages: [], runtimes: [],
+      });
     });
 
     it('counts a package once per repo and tolerates signals without lists', async () => {
@@ -154,6 +156,48 @@ describe('dependencies', () => {
       const body = await (await request('/api/repos/acme/a/signals')).json();
       expect(JSON.stringify(body)).toContain('release');
       expect(JSON.stringify(body)).not.toContain('usage');
+    });
+  });
+
+  describe('latest versions', () => {
+    it('says what the registry serves and how far behind each repo declares', async () => {
+      env.POLICY = 'signals: { latest_versions: true }';
+      const pypi = (name: string, version: string, major: string) => ({ ...item(name, version, major), ecosystem: 'pypi', manifest: 'pyproject.toml' });
+      await storage.signals.upsertSignal('acme/a', 'dependencies', {
+        items: [item('react', '^17.0.2', '17'), item('vite', 'latest', null), pypi('Fast_API', '>=0.110', '0.110'), item('unlisted', '^1.0.0', '1')],
+      });
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [item('react', '^19.0.0', '19')] });
+      await storage.signals.upsertSignal('acme/a', 'registry', {
+        enabled: true,
+        items: [
+          { ecosystem: 'npm', name: 'react', latest: '19.1.0', published_at: '2026-06-01T00:00:00.000Z', deprecated: null },
+          { ecosystem: 'npm', name: 'vite', latest: '8.0.1', published_at: null, deprecated: 'moved' },
+          { ecosystem: 'pypi', name: 'fast-api', latest: '0.115.2', published_at: null, deprecated: null },
+        ],
+      });
+
+      const body = await (await request('/api/dependencies')).json();
+      const byName = Object.fromEntries(body.packages.map((pkg: any) => [pkg.name, pkg]));
+
+      expect(body.latest_versions).toEqual({ enabled: true, repos_checked: 1 });
+      expect(byName.react.latest).toEqual({ latest: '19.1.0', major: '19', published_at: '2026-06-01T00:00:00.000Z', deprecated: null });
+      // The answer one repo got serves every repo that declares the package.
+      expect(byName.react.usages.map((u: any) => [u.repo, u.behind])).toEqual([['acme/a', 2], ['acme/b', 0]]);
+      expect(byName.vite).toMatchObject({ latest: { latest: '8.0.1', deprecated: 'moved' }, usages: [expect.objectContaining({ behind: null })] });
+      expect(byName.Fast_API).toMatchObject({ latest: { major: '0.115' }, usages: [expect.objectContaining({ behind: 1 })] });
+      expect(byName.unlisted).toMatchObject({ latest: null, usages: [expect.objectContaining({ behind: null })] });
+    });
+
+    it('counts major versions behind, and every minor as a step before 1.0', () => {
+      expect(majorsBehind('17', '19.1.0')).toBe(2);
+      expect(majorsBehind('19', '19.1.0')).toBe(0);
+      expect(majorsBehind('20', '19.1.0')).toBe(0);
+      expect(majorsBehind('0.95', '1.2.0')).toBe(1);
+      expect(majorsBehind('0.110', '0.115.2')).toBe(1);
+      expect(majorsBehind('0.115', '0.115.2')).toBe(0);
+      expect(majorsBehind('0.120', '0.115.2')).toBe(0);
+      expect(majorsBehind(null, '1.0.0')).toBeNull();
+      expect(majorsBehind('1', 'latest')).toBeNull();
     });
   });
 

@@ -11,6 +11,7 @@ import { collectPolicy } from './policy';
 import { collectScorecard } from './scorecard';
 import { collectLockfile } from './lockfile';
 import { collectVulnerabilities } from './vulnerabilities';
+import { collectRegistry } from './registry';
 
 export * from './types';
 
@@ -28,6 +29,7 @@ export const SIGNAL_COLLECTORS = {
   scorecard: collectScorecard,
   lockfile: collectLockfile,
   vulnerabilities: collectVulnerabilities,
+  registry: collectRegistry,
 } satisfies Record<string, SignalCollector>;
 
 export type SignalKind = keyof typeof SIGNAL_COLLECTORS;
