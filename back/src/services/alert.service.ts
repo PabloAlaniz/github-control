@@ -13,6 +13,10 @@ import {
 } from '../domain/alerts';
 import { deliver, type Fetcher, type OutgoingMessage } from '../lib/alerts/channels';
 import { groupSignals } from './signal.service';
+import { deliveryByRepo } from './delivery.service';
+
+/** The window the delivery rules (change failure rate, lead time) look at. */
+const DELIVERY_WINDOW_DAYS = 30;
 
 /** Days a resolved alert stays in the history. */
 export const ALERT_HISTORY_DAYS = 90;
@@ -84,11 +88,17 @@ async function evaluate(ctx: AppContext, options: AlertRunOptions): Promise<Eval
     storage.signals.listSignals(),
     storage.alerts.listAlerts({ status: 'open', limit: 10_000 }),
   ]);
-  const conditions = evaluateConditions({
-    repos, services, now,
-    signals: groupSignals(signalRecords, { summary: true }),
-    options: resolveAlertOptions(ctx.config),
-  });
+  const alertOptions = resolveAlertOptions(ctx.config);
+  const signals = groupSignals(signalRecords, { summary: true });
+  // Delivery metrics come from the stored history, and only rules about them need it.
+  const wantsDelivery = (alertOptions.rules ?? []).some((rule) =>
+    rule.when.change_failure_rate_over !== undefined || rule.when.lead_time_over_hours !== undefined);
+  if (wantsDelivery) {
+    for (const [fullName, totals] of await deliveryByRepo(ctx, DELIVERY_WINDOW_DAYS, now)) {
+      signals.set(fullName, { ...signals.get(fullName), delivery: { ...totals } });
+    }
+  }
+  const conditions = evaluateConditions({ repos, services, now, signals, options: alertOptions });
   const plan = planAlerts(conditions, openAlerts);
   const events: AlertEvent[] = [];
 

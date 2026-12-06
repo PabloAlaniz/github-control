@@ -243,6 +243,24 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'get_delivery',
+    description: 'Delivery metrics in the style of DORA over the last days: changes landed per week, median lead time from opening a pull request to merging it, the share of changes that are reverts or hotfixes, and the median time from a change to its revert; with the DORA band of each (elite, high, medium, low), the period before, and per repo. Bots are left out.',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        days: { type: 'number', description: 'How many days back (default 30, at most 730)' },
+        repo: { ...repoArg, description: 'Only this repository, as "owner/name" (default: all)' },
+      },
+    },
+    async run(args, api) {
+      const days = Number.isInteger(args.days) && args.days >= 1 && args.days <= 730 ? args.days : 30;
+      const path = args.repo ? `/api/delivery/repo/${repoPath(args.repo)}` : '/api/delivery';
+      const { series: _series, ...rest } = await ask(api, 'GET', `${path}?days=${days}`);
+      return rest;
+    },
+  },
+  {
     name: 'search_code',
     description: 'Search the code of the tracked repositories on GitHub and get the files and lines that match. Unlike the other tools this asks GitHub live, which allows about 10 searches a minute. Supports GitHub code search qualifiers such as path:, extension: and filename:.',
     readOnly: true,

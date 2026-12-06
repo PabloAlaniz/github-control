@@ -22,6 +22,7 @@ curl -X POST -H "Authorization: Bearer $API_KEY" http://localhost:13337/api/sync
 | Dependencies | `GET /api/dependencies`, `GET /api/dependencies/locate?name=`, `GET /api/dependencies/vulnerabilities` |
 | Webhooks | `POST /api/webhooks/github` (signed by GitHub, no API key), `GET /api/webhooks` |
 | Public (no sign-in, opt-in) | `GET /api/badges/:owner/:repo/:metric.svg`, `.../card.svg`, `/api/badges/summary.svg`, `GET /api/status`, `/api/status/badge.svg` |
+| Growth and delivery | `GET/POST /api/growth`, `GET /api/growth/repo/:owner/:repo`, `GET/POST /api/delivery`, `GET /api/delivery/repo/:owner/:repo` |
 | Search | `GET /api/search/code?q=&repo=&language=` |
 | Policy | `GET /api/policy`, `POST /api/policy/plan`, `PUT /api/policy` |
 | Fix with a pull request | `GET /api/remediation`, `POST /api/remediation/plan` (dry run), `POST /api/remediation/apply` |

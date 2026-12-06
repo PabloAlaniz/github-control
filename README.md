@@ -27,6 +27,7 @@ Open http://localhost:13337. From a clone, without Docker: `DEMO=true npm start`
 - **[Alerts](https://pabloalaniz.github.io/github-control/features/alerts)** in Slack, Discord, Telegram, ntfy, email or any webhook, and a **[report](https://pabloalaniz.github.io/github-control/features/report)** of what changed while you were not looking.
 - **Dependency inventory** across repos, with diverging versions, end-of-life runtimes and known vulnerabilities.
 - **History**: daily snapshots per repo, and the traffic GitHub only keeps for 14 days.
+- **[Growth and delivery](https://pabloalaniz.github.io/github-control/features/growth)**: who writes the code (agents, AI-assisted people, people, bots), and DORA-style delivery metrics: changes per week, lead time, change failure rate and time to restore.
 - **Services**: the deployed URLs behind your repos, health-checked, with uptime and a public [status page](https://pabloalaniz.github.io/github-control/features/status-page).
 - **[Code search](https://pabloalaniz.github.io/github-control/features/code-search)** in all your repos at once, and [badges and cards](https://pabloalaniz.github.io/github-control/features/badges-and-cards) for your READMEs.
 - **[API](https://pabloalaniz.github.io/github-control/reference/api) and [MCP server](https://pabloalaniz.github.io/github-control/reference/mcp)**: everything in the UI over HTTP, and as tools for your coding agent.

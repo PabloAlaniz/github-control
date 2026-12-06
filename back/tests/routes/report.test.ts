@@ -105,6 +105,7 @@ describe('report highlights', () => {
     growth: { stars: 0, loc: 0, topStars: [], topLoc: [] }, releases: [],
     alerts: { opened: 0, resolved: 0, open: [] }, inbox: { openPrs: 0, openIssues: 0, prsOpened: 0, issuesOpened: 0, readyToMerge: 0 },
     ci: { failing: [] }, services: [], traffic: { views: 0, previousViews: 0, clones: 0 },
+    delivery: { changes: 0, previousChanges: 0, failures: 0, failureRate: null, leadTimeHours: null },
   };
 
   it('mentions star growth either way and wording for other periods', () => {

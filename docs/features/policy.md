@@ -53,6 +53,9 @@ attribution:                # who wrote each change, on the Growth page
 growth:
   backfill_days: 365        # commit and pull request history fetched the first time
 
+delivery:                   # the delivery metrics, on the Growth page
+  failure_patterns: ['^Revert\b', '^hotfix']   # a change that undoes or patches another
+
 signals:
   openssf_scorecard: true   # fetch the OpenSSF Scorecard of public repos
   known_vulnerabilities: true   # look the versions pinned in lockfiles up in the OSV database
@@ -76,10 +79,12 @@ A rule watches exactly one condition:
 | `scorecard_below: N` | the OpenSSF Scorecard is under N (0 to 10) |
 | `vulnerabilities_over: N` | more than N known vulnerabilities in the pinned dependencies (needs `known_vulnerabilities`) |
 | `eol_runtime: true` | the repo declares a runtime past its end of life |
+| `change_failure_rate_over: N` | more than N % of the changes of the last 30 days were reverts or hotfixes |
+| `lead_time_over_hours: N` | pull requests merged in the last 30 days took more than N hours, median, from opening to merge |
 
 `activity` sets what the **Status** filter of the sidebar and the dot on each repo card mean: a repo is Active under `active_days` since its last commit, Abandoned from `abandoned_days` on (or when it has no commit date) and Inactive in between. The **Only stale** checkbox and the Stale badge follow it too: they mark repos with commits that are no longer Active. `active_days` must be less than `abandoned_days`.
 
-`attribution` and `growth` drive the [Growth](growth.md) page. Changing `attribution` re-attributes the stored history at once; raising `backfill_days` makes the next syncs fetch the older history.
+`attribution`, `growth` and `delivery` drive the [Growth](growth.md) page. Changing `attribution` re-attributes the stored history at once; raising `backfill_days` makes the next syncs fetch the older history.
 
 ## Fix with a pull request
 

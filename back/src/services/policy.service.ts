@@ -69,6 +69,7 @@ export function diffPolicies(current: Policy, next: Policy): Change[] {
   compare('activity', activity(current), activity(next));
   const signals = (policy: Policy) => ({ openssf_scorecard: policy.signals.scorecard, known_vulnerabilities: policy.signals.vulnerabilities });
   compare('signals', signals(current), signals(next));
+  compare('delivery', { failure_patterns: current.delivery.failurePatterns }, { failure_patterns: next.delivery.failurePatterns });
   compare('templates', current.templates, next.templates);
   return changes;
 }
