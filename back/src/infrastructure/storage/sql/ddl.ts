@@ -30,6 +30,7 @@ const UNIQUE_KEYS: Record<CollectionName, string[][]> = {
   repo_pull_requests: [['full_name', 'number']],
   growth_sync_state: [['full_name']],
   blob_line_counts: [['sha', 'syntax']],
+  blob_imports: [['sha', 'reader']],
 };
 
 const HAS_UPDATED_AT: CollectionName[] = ['repos', 'groups', 'services', 'repo_apps'];

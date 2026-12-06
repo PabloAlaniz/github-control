@@ -1,4 +1,4 @@
-import type { BlobLineCount, LineTotals, LocPendingRepo } from '../../../application/ports/storage';
+import type { BlobImports, BlobLineCount, LineTotals, LocPendingRepo } from '../../../application/ports/storage';
 import type { SqlClient } from './client';
 
 /** Rows per statement: well under every engine's limit on parameters. */
@@ -47,11 +47,36 @@ export async function putBlobCounts(db: SqlClient, counts: BlobLineCount[]): Pro
   }
 }
 
+export async function getBlobImports(db: SqlClient, shas: string[]): Promise<BlobImports[]> {
+  const rows: BlobImports[] = [];
+  for (const part of chunks([...new Set(shas)])) {
+    const placeholders = part.map((_, i) => `$${i + 1}`).join(', ');
+    const found = await db.query<any>(`SELECT sha, reader, modules FROM blob_imports WHERE sha IN (${placeholders})`, part);
+    rows.push(...found.map((row) => ({
+      sha: row.sha,
+      reader: row.reader,
+      modules: typeof row.modules === 'string' ? JSON.parse(row.modules) : row.modules ?? [],
+    })));
+  }
+  return rows;
+}
+
+export async function putBlobImports(db: SqlClient, imports: BlobImports[]): Promise<void> {
+  for (const part of chunks(imports, 100)) {
+    const values = part.map((_, i) => `($${i * 3 + 1}, $${i * 3 + 2}, $${i * 3 + 3})`).join(', ');
+    await db.query(
+      `INSERT INTO blob_imports (sha, reader, modules) VALUES ${values} ON CONFLICT (sha, reader) DO NOTHING`,
+      part.flatMap((row) => [row.sha, row.reader, JSON.stringify(row.modules)]),
+    );
+  }
+}
+
 export async function listPending(db: SqlClient): Promise<LocPendingRepo[]> {
   const rows = await db.query<any>(`
     SELECT full_name, default_branch, repo_size_kb, loc_tree_sha FROM repos
     WHERE (is_deleted = false OR is_deleted IS NULL)
-      AND (loc_tree_sha IS NULL OR (tree_sha IS NOT NULL AND tree_sha <> loc_tree_sha))
+      AND (loc_tree_sha IS NULL OR (tree_sha IS NOT NULL AND tree_sha <> loc_tree_sha)
+        OR NOT EXISTS (SELECT 1 FROM repo_signals s WHERE s.full_name = repos.full_name AND s.kind = 'usage'))
     ORDER BY full_name
   `);
   return rows.map((r) => ({

@@ -59,10 +59,10 @@ describe('dependencies', () => {
       expect(body.packages).toEqual([
         {
           ecosystem: 'npm', name: 'react', own: false, repo_count: 2, majors: ['17', '18'], divergent: true,
-          specs: ['^17.0.2', '^18.2.0'], resolved_versions: [],
+          specs: ['^17.0.2', '^18.2.0'], resolved_versions: [], imports: null,
           usages: [
-            { repo: 'acme/a', version: '^17.0.2', major: '17', scope: 'prod', manifest: 'package.json', resolved: [] },
-            { repo: 'acme/b', version: '^18.2.0', major: '18', scope: 'prod', manifest: 'package.json', resolved: [] },
+            { repo: 'acme/a', version: '^17.0.2', major: '17', scope: 'prod', manifest: 'package.json', resolved: [], imports: null },
+            { repo: 'acme/b', version: '^18.2.0', major: '18', scope: 'prod', manifest: 'package.json', resolved: [], imports: null },
           ],
         },
         expect.objectContaining({ name: 'vite', repo_count: 1, majors: [], divergent: false }),
@@ -121,6 +121,39 @@ describe('dependencies', () => {
       expect(packages[0]).toMatchObject({
         name: 'hono', divergent: false, specs: ['4.13.0', '^4.2.0'], resolved_versions: ['4.9.0', '4.10.1'],
       });
+    });
+  });
+
+  describe('imports', () => {
+    it('says how many files import each package, in the repos whose files were read', async () => {
+      const pypi = (name: string) => ({ ...item(name, '>=1', '1'), ecosystem: 'pypi', manifest: 'pyproject.toml' });
+      await storage.signals.upsertSignal('acme/a', 'dependencies', {
+        items: [item('react', '^18.0.0', '18'), { ...item('react', '^18.0.0', '18'), manifest: 'web/package.json' }, item('left-pad', '^1.0.0', '1'), pypi('PyYAML')],
+      });
+      await storage.signals.upsertSignal('acme/a', 'usage', {
+        items: [['npm', 'react', 30, 41, 8], ['pypi', 'yaml', 1, 1, 0], ['npm', 'not-declared', 5, 5, 0]],
+      });
+      // Declared here too, but this repo's files were not read yet.
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [item('react', '^18.0.0', '18')] });
+
+      const { packages } = await (await request('/api/dependencies')).json();
+      const byName = Object.fromEntries(packages.map((pkg: any) => [pkg.name, pkg]));
+
+      expect(byName.react.imports).toEqual({ files: 30, sites: 41, test_files: 8, repos_read: 1 });
+      expect(byName.react.usages.map((u: any) => [u.repo, u.imports])).toEqual([
+        ['acme/a', { files: 30, sites: 41, test_files: 8 }], ['acme/a', { files: 30, sites: 41, test_files: 8 }], ['acme/b', null],
+      ]);
+      expect(byName['left-pad'].imports).toEqual({ files: 0, sites: 0, test_files: 0, repos_read: 1 });
+      expect(byName.PyYAML.imports).toEqual({ files: 1, sites: 1, test_files: 0, repos_read: 1 });
+      expect(byName['not-declared']).toBeUndefined();
+    });
+
+    it('keeps the imports out of the signals of a repo', async () => {
+      await storage.signals.upsertSignal('acme/a', 'usage', { tree_sha: 't', files_read: 1, total: 0, items: [] });
+      await storage.signals.upsertSignal('acme/a', 'release', { latest: null });
+      const body = await (await request('/api/repos/acme/a/signals')).json();
+      expect(JSON.stringify(body)).toContain('release');
+      expect(JSON.stringify(body)).not.toContain('usage');
     });
   });
 

@@ -207,4 +207,94 @@ describe('loc-sync.service', () => {
     expect(await runLocSync(ctx)).toEqual({ counted: [], partial: [], failed: [] });
     expect(github.requests.tree).toBe(0);
   });
+
+  describe('imports', () => {
+    const SOURCES = {
+      'src/app.ts': "import { Hono } from 'hono';\nimport { z } from 'zod';\nimport { a } from './a';\n",
+      'src/a.ts': "import { z } from 'zod';\nexport const a = z.string();\n",
+      'src/a.test.ts': "import { expect } from 'vitest';\nimport { z } from 'zod';\n",
+      'api/main.py': 'import yaml\nfrom fastapi import FastAPI\nfrom fastapi.responses import JSONResponse\n',
+      'docs/example.md': "import nothing from 'markdown';\n",
+      'node_modules/x/index.js': "require('ignored');\n",
+    };
+    const usage = async () => (await storage.signals.getRepoSignals('acme/a')).find((signal) => signal.kind === 'usage')?.data;
+
+    beforeEach(() => {
+      github = fakeGitHub(SOURCES);
+      vi.stubGlobal('fetch', vi.fn(github.handler));
+    });
+
+    it('stores what the repo imports, per module, tests apart', async () => {
+      await runLocSync(ctx);
+
+      expect(await usage()).toEqual({
+        tree_sha: 'tree-v1',
+        files_read: 4,
+        total: 6,
+        items: [
+          ['npm', 'zod', 2, 2, 1],
+          // One file, two statements: `fastapi` and `fastapi.responses`.
+          ['pypi', 'fastapi', 1, 2, 0],
+          ['pypi', 'fastapi.responses', 1, 1, 0],
+          ['npm', 'hono', 1, 1, 0],
+          ['npm', 'vitest', 0, 0, 1],
+          ['pypi', 'yaml', 1, 1, 0],
+        ],
+      });
+      // One read per file serves both the line count and the imports.
+      expect(github.requests).toEqual({ tree: 1, blob: 5, tarball: 0 });
+    });
+
+    it('reads the imports from the tarball too', async () => {
+      await runLocSync(ctx, { tarballThreshold: 2 });
+
+      expect(github.requests).toEqual({ tree: 1, blob: 0, tarball: 1 });
+      expect((await usage())!.items).toContainEqual(['npm', 'zod', 2, 2, 1]);
+    });
+
+    it('goes back to a repo counted before imports were read, reading only its source files', async () => {
+      await runLocSync(ctx);
+      // As a version without imports left it: lines counted, nothing known about imports.
+      const memory = memoryEnv();
+      await memory.storage.repos.refreshFromGitHub([repoRecord('acme/a')] as any);
+      await memory.storage.loc.putBlobCounts(await storage.loc.getBlobCounts(await allShas()));
+      await memory.storage.loc.saveRepoLines('acme/a', 'tree-v1', { loc: 1, totalLines: 1, fileCount: 1, breakdown: {} });
+      github.reset();
+
+      expect(await runLocSync({ config: memory.env, storage: memory.storage } as any)).toEqual({ counted: ['acme/a'], partial: [], failed: [] });
+
+      // The four source files; the Markdown file was already counted and has no imports to read.
+      expect(github.requests).toEqual({ tree: 1, blob: 4, tarball: 0 });
+      const stored = (await memory.storage.signals.getRepoSignals('acme/a')).find((signal) => signal.kind === 'usage');
+      expect(stored!.data.total).toBe(6);
+      github.reset();
+      expect(await runLocSync({ config: memory.env, storage: memory.storage } as any)).toEqual({ counted: [], partial: [], failed: [] });
+      expect(github.requests.tree).toBe(0);
+    });
+
+    it('reads a changed file again and leaves the rest', async () => {
+      await runLocSync(ctx);
+      github.change({ 'src/a.ts': "import { z } from 'zod';\nimport pg from 'pg';\n" });
+      await storage.health.updateRepoHealth('acme/a', {} as any, null, 'good', { default_branch: 'main' }, 'tree-v2');
+      github.reset();
+
+      await runLocSync(ctx);
+
+      expect(github.requests).toEqual({ tree: 1, blob: 1, tarball: 0 });
+      expect((await usage())!.items).toContainEqual(['npm', 'pg', 1, 1, 0]);
+      expect((await usage())!.tree_sha).toBe('tree-v2');
+    });
+
+    it('stores an empty usage for a repo without commits, so it is not asked again', async () => {
+      github.setEmpty(true);
+      await runLocSync(ctx);
+
+      expect(await usage()).toEqual({ tree_sha: 'empty', files_read: 0, total: 0, items: [] });
+      expect(await storage.loc.listPending()).toEqual([]);
+    });
+
+    async function allShas() {
+      return Promise.all(Object.values(SOURCES).map((content) => gitBlobSha(encoder.encode(content))));
+    }
+  });
 });

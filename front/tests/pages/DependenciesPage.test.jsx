@@ -282,4 +282,38 @@ describe('DependenciesPage', () => {
         await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
         expect(screen.queryByLabelText('Own packages only')).not.toBeInTheDocument();
     });
+
+    it('shows how many files import each package and filters the rarely imported ones', async () => {
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            packages: [
+                {
+                    ...payload.packages[0], imports: { files: 40, sites: 55, test_files: 12, repos_read: 2 },
+                    usages: [{ ...payload.packages[0].usages[0], imports: { files: 40, sites: 55, test_files: 12 } }],
+                },
+                { ...payload.packages[1], imports: { files: 0, sites: 0, test_files: 0, repos_read: 1 } },
+                { ...payload.packages[2], imports: { files: 1, sites: 1, test_files: 0, repos_read: 1 } },
+            ],
+        }));
+        render(<DependenciesPage />);
+        await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+
+        expect(screen.getByText('40 files')).toHaveAttribute('title', '55 import statements · 12 files more in tests · read in 2 repos');
+        expect(screen.getByText('1 file')).toBeInTheDocument();
+        expect(screen.getByText('none found')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByText('react'));
+        expect(screen.getByText('imported in 40 files')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByLabelText('Imported in 2 files or fewer'));
+        expect(screen.queryByText('react')).not.toBeInTheDocument();
+        expect(screen.getByText('fastapi')).toBeInTheDocument();
+        expect(screen.getByText('vitest')).toBeInTheDocument();
+    });
+
+    it('offers no import filter while no repo had its files read', async () => {
+        render(<DependenciesPage />);
+        await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+        expect(screen.queryByLabelText('Imported in 2 files or fewer')).not.toBeInTheDocument();
+    });
 });
