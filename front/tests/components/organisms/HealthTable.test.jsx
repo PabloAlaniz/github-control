@@ -12,6 +12,10 @@ vi.mock('react-hot-toast', () => ({
     default: { success: vi.fn(), error: vi.fn() },
 }));
 
+
+/** Requests an action made, leaving out the list of fixable checks the table asks for once in use. */
+const actionCalls = (spy) => spy.mock.calls.filter(([url]) => !String(url).includes('/api/remediation'));
+
 describe('HealthTable', () => {
     const mockRepos = [
         {
@@ -1153,7 +1157,7 @@ describe('HealthTable - additional coverage', () => {
             fireEvent.click(screen.getByTitle('Fetch standards and other signals from GitHub'));
 
             await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Signals synced for 2/2 repos'));
-            expect(fetchSpy).toHaveBeenCalledTimes(2 * SIGNAL_KINDS.length);
+            expect(actionCalls(fetchSpy)).toHaveLength(2 * SIGNAL_KINDS.length);
             expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/api/repos/me/beta/signals/sync?kinds=standards'), expect.anything());
             expect(onDataChange).toHaveBeenCalled();
         });
@@ -1252,7 +1256,7 @@ describe('HealthTable - additional coverage', () => {
 
             await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Baseline applied to 1/2 repos (2 settings)'));
             expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('2 repos'));
-            expect(fetchSpy).toHaveBeenCalledTimes(2);
+            expect(actionCalls(fetchSpy)).toHaveLength(2);
         });
 
         it('does nothing in bulk when the confirmation is declined', () => {
@@ -1262,7 +1266,7 @@ describe('HealthTable - additional coverage', () => {
             fireEvent.click(screen.getByLabelText('Select me/alpha'));
             fireEvent.click(screen.getByText('Apply baseline (1)'));
 
-            expect(fetchSpy).not.toHaveBeenCalled();
+            expect(actionCalls(fetchSpy)).toEqual([]);
         });
     });
 });

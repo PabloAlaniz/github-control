@@ -24,6 +24,7 @@ curl -X POST -H "Authorization: Bearer $API_KEY" http://localhost:13337/api/sync
 | Public (no sign-in, opt-in) | `GET /api/badges/:owner/:repo/:metric.svg`, `.../card.svg`, `/api/badges/summary.svg`, `GET /api/status`, `/api/status/badge.svg` |
 | Search | `GET /api/search/code?q=&repo=&language=` |
 | Policy | `GET /api/policy`, `POST /api/policy/plan`, `PUT /api/policy` |
+| Fix with a pull request | `GET /api/remediation`, `POST /api/remediation/plan` (dry run), `POST /api/remediation/apply` |
 | MCP | `POST /api/mcp` |
 | Inbox | `GET /api/inbox`, `POST /api/inbox/refresh`, `POST /api/inbox/merge`, `GET /api/inbox/item?repo=&number=`, `POST /api/inbox/review`, `POST /api/inbox/comment` |
 | Report | `GET /api/report?days=` |

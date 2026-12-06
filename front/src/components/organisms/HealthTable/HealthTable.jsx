@@ -20,6 +20,7 @@ import { BulkActionBar } from '../BulkActionBar';
 import { AiSummaryModal } from '../AiSummaryModal';
 import { RepoNotes } from '../../molecules/RepoNotes';
 import { BranchCleanupModal } from '../BranchCleanupModal';
+import { FixWithPrModal } from '../FixWithPrModal';
 import { RepoSignals, SignalChips } from '../../molecules/RepoSignals';
 import { SIGNAL_KINDS } from '../../../lib/signals';
 import { aggregateBool, matchesHealthFilter, matchesPriorityFilter } from '../../../lib/repoFilters';
@@ -39,6 +40,9 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
     const [bulkBusy, setBulkBusy] = useState(false);
     const [summaryRepo, setSummaryRepo] = useState(null);
     const [cleanupRepo, setCleanupRepo] = useState(null);
+    // Checks a pull request can fix (they have a template in the policy), and the one being fixed.
+    const [fixableChecks, setFixableChecks] = useState([]);
+    const [fixTarget, setFixTarget] = useState(null);  // { check, repos }
     const navigate = useNavigate();
     // Row with keyboard focus (j/k). -1 = none.
     const [activeRow, setActiveRow] = useState(-1);
@@ -54,6 +58,19 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
     };
 
     const clearSelection = () => setSelectedRepos(new Set());
+
+    // Asked for the first time it can be used: a row opened or repos selected.
+    const wantsFixable = expandedRepos.size > 0 || selectedRepos.size > 0;
+    const fixableRequested = useRef(false);
+    useEffect(() => {
+        if (!wantsFixable || fixableRequested.current) return;
+        fixableRequested.current = true;
+        apiFetch('/api/remediation')
+            .then(res => (res.ok ? res.json() : { checks: [] }))
+            .then(data => setFixableChecks(data.checks || []))
+            .catch(() => undefined);
+    }, [wantsFixable]);
+    const fixableById = useMemo(() => new Map(fixableChecks.map(check => [check.id, check])), [fixableChecks]);
 
     const handleSort = (field) => {
         if (sortField === field) {
@@ -962,6 +979,8 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
                                                 onCleanupBranches={() => setCleanupRepo(repo)}
                                                 onApplyConfig={() => handleApplyConfig(repo)}
                                                 applyingConfig={applyingConfig.has(repo.id)}
+                                                fixable={fixableById}
+                                                onFix={(check) => setFixTarget({ check, repos: [repo.fullName] })}
                                             />
                                         )}
                                         <RepoNotes
@@ -995,6 +1014,8 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
                 onSyncSignals={handleBulkSyncSignals}
                 baselineCount={baselineTargets.length}
                 onApplyBaseline={handleBulkApplyBaseline}
+                fixChecks={fixableChecks}
+                onFix={(check) => setFixTarget({ check, repos: [...selectedRepos] })}
                 onClear={clearSelection}
             />
 
@@ -1002,6 +1023,15 @@ export function HealthTable({ repos, groups = [], healthFilter = 'all', priority
                 <BranchCleanupModal
                     repo={cleanupRepo}
                     onClose={() => setCleanupRepo(null)}
+                    onDone={() => onDataChange?.()}
+                />
+            )}
+
+            {fixTarget && (
+                <FixWithPrModal
+                    check={fixTarget.check}
+                    repos={fixTarget.repos}
+                    onClose={() => setFixTarget(null)}
                     onDone={() => onDataChange?.()}
                 />
             )}

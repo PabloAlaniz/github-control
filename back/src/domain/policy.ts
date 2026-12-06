@@ -34,6 +34,11 @@
  *   signals:
  *     openssf_scorecard: true
  *     known_vulnerabilities: true
+ *   templates:                # files that fix a check, opened as a pull request
+ *     security:               # a standards check, or a custom check with `files`
+ *       path: SECURITY.md
+ *       content: |
+ *         Report vulnerabilities at https://github.com/{{full_name}}/security/advisories/new
  *
  * Every section is optional: what a document leaves out keeps its default (or
  * the older single-purpose settings REPO_BASELINE, ALERT_STALE_DAYS and
@@ -43,6 +48,10 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BASELINE_SETTINGS, baselineValues, isBaselineKey, type Baseline } from './repo-baseline';
 import { DEFAULT_ATTRIBUTION, isValidPattern, type AttributionRules } from './authorship';
+import { globToRegExp } from './glob';
+import { DEFAULT_TEMPLATES, TemplateSchema, templateErrors, type Template } from './remediation';
+
+export { globToRegExp };
 
 export const HEALTH_CATEGORIES = ['ci', 'tests', 'docs', 'quality', 'hygiene', 'freshness'] as const;
 export type HealthCategoryName = (typeof HEALTH_CATEGORIES)[number];
@@ -100,6 +109,8 @@ export interface Policy {
   /** How much commit and pull request history the growth page keeps. */
   growth: { backfillDays: number };
   signals: { scorecard: boolean; vulnerabilities: boolean };
+  /** By check id: the file that makes it pass, written into a pull request. */
+  templates: Record<string, Template>;
 }
 
 const weight = z.number().min(0).max(1000);
@@ -163,6 +174,9 @@ const DocumentSchema = z.object({
     backfill_days: z.number().int().min(1).max(3650),
   }).partial().strict().optional(),
   signals: z.object({ openssf_scorecard: z.boolean(), known_vulnerabilities: z.boolean() }).partial().strict().optional(),
+  templates: z.record(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, 'a template is named after a check id'), TemplateSchema)
+    .refine((templates) => Object.keys(templates).length <= 30, 'at most 30 templates')
+    .optional(),
 }).strict();
 
 export type PolicyDocument = z.infer<typeof DocumentSchema>;
@@ -214,6 +228,9 @@ export function parsePolicyDocument(text: string): ParsedPolicy {
   const activity = buildActivity(document?.activity);
   if (activity.activeDays >= activity.abandonedDays) {
     errors.push(`activity: active_days (${activity.activeDays}) must be less than abandoned_days (${activity.abandonedDays})`);
+  }
+  for (const [id, template] of Object.entries(document?.templates ?? {})) {
+    errors.push(...templateErrors(id, template, (document?.health?.checks ?? []) as CustomCheck[]));
   }
   for (const marker of document?.attribution?.ai_markers ?? []) {
     if (!isValidPattern(marker)) errors.push(`attribution.ai_markers: "${marker}" is not a valid regular expression`);
@@ -273,6 +290,7 @@ export function buildPolicy(document: PolicyDocument, legacy: LegacySettings = {
     attribution: buildAttribution(document.attribution),
     growth: { backfillDays: document.growth?.backfill_days ?? DEFAULT_GROWTH.backfillDays },
     signals: { scorecard: document.signals?.openssf_scorecard ?? false, vulnerabilities: document.signals?.known_vulnerabilities ?? false },
+    templates: { ...DEFAULT_TEMPLATES, ...document.templates },
   };
 }
 
@@ -321,25 +339,11 @@ export function serializePolicy(policy: Policy): string {
     },
     growth: { backfill_days: policy.growth.backfillDays },
     signals: { openssf_scorecard: policy.signals.scorecard, known_vulnerabilities: policy.signals.vulnerabilities },
+    templates: policy.templates,
   });
 }
 
 // ── Custom checks ───────────────────────────────────
-
-/** `docs/**\/*.md` style patterns: `*` stays within a path segment, `**` crosses them. */
-export function globToRegExp(pattern: string): RegExp {
-  let source = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === '*' && pattern[i + 1] === '*') {
-      // `**/` also matches no directory at all.
-      if (pattern[i + 2] === '/') { source += '(?:.*/)?'; i += 2; } else { source += '.*'; i += 1; }
-    } else if (ch === '*') source += '[^/]*';
-    else if (ch === '?') source += '[^/]';
-    else source += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${source}$`, 'i');
-}
 
 export interface CustomCheckResult {
   id: string;
