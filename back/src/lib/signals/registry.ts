@@ -70,6 +70,9 @@ async function fetchJson(url: string, accept: string): Promise<any | null> {
   }
 }
 
+/** A package name as the npm registry takes it in a URL: `@scope/name` → `@scope%2Fname`. */
+const npmPath = (name: string) => (name.startsWith('@') ? `@${encodeURIComponent(name.slice(1))}` : encodeURIComponent(name));
+
 /** The registry's answer for one package; null when it does not know it. Throws when it cannot be asked. */
 async function lookUp(ecosystem: 'npm' | 'pypi', name: string): Promise<Lookup | null> {
   const key = `${ecosystem}\n${name}`;
@@ -77,7 +80,7 @@ async function lookUp(ecosystem: 'npm' | 'pypi', name: string): Promise<Lookup |
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.info;
   const info = ecosystem === 'npm'
     // The abbreviated document: versions and tags without each version's full manifest.
-    ? summarizeNpm(await fetchJson(`${NPM}/${name.replace('/', '%2F')}`, 'application/vnd.npm.install-v1+json'))
+    ? summarizeNpm(await fetchJson(`${NPM}/${npmPath(name)}`, 'application/vnd.npm.install-v1+json'))
     : summarizePypi(await fetchJson(`${PYPI}/${encodeURIComponent(name)}/json`, 'application/json'));
   if (cache.size >= CACHE_LIMIT) cache.clear();
   cache.set(key, { at: Date.now(), info });
