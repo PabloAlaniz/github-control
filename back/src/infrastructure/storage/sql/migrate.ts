@@ -97,6 +97,11 @@ export const MIGRATIONS: Migration[] = [
       ...await addColumn(db, 'repo_metrics_history', 'loc_method'),
     ],
   },
+  {
+    version: 10,
+    name: 'blob_imports',
+    statements: (dialect) => [createTable('blob_imports', dialect)],
+  },
 ];
 
 async function columnExists(db: SqlClient, table: string, column: string): Promise<boolean> {

@@ -28,10 +28,29 @@ export function createLocStore(db: MemoryDb): LocStore {
       await db.commit();
     },
 
+    async getBlobImports(shas) {
+      const wanted = new Set(shas);
+      return db.table('blob_imports')
+        .filter((r) => wanted.has(r.sha))
+        .map((r) => ({ sha: r.sha, reader: r.reader, modules: clone(r.modules ?? []) }));
+    },
+
+    async putBlobImports(rows) {
+      if (rows.length === 0) return;
+      const known = new Set(db.table('blob_imports').map((r) => key(r.sha, r.reader)));
+      for (const row of rows) {
+        if (known.has(key(row.sha, row.reader))) continue;
+        known.add(key(row.sha, row.reader));
+        db.insert('blob_imports', { sha: row.sha, reader: row.reader, modules: clone(row.modules) });
+      }
+      await db.commit();
+    },
+
     async listPending() {
+      const withUsage = new Set(db.table('repo_signals').filter((s) => s.kind === 'usage').map((s) => s.full_name));
       return db.table('repos')
         .filter((r) => r.is_deleted !== true
-          && (r.loc_tree_sha == null || (r.tree_sha != null && r.tree_sha !== r.loc_tree_sha)))
+          && (r.loc_tree_sha == null || (r.tree_sha != null && r.tree_sha !== r.loc_tree_sha) || !withUsage.has(r.full_name)))
         .sort((a, b) => compareText(a.full_name, b.full_name))
         .map((r) => ({
           full_name: r.full_name,

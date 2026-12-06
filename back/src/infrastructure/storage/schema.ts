@@ -407,6 +407,17 @@ export const BLOB_LINE_COUNT_DEFAULTS: Defaults = {
   blanks: 0,
 };
 
+/**
+ * The modules one file content (git blob id) imports, read as one kind of
+ * source. Cached like the line counts: a content is read once ever.
+ */
+export const BLOB_IMPORT_DEFAULTS: Defaults = {
+  id: null,
+  sha: null,
+  reader: null,
+  modules: [],
+};
+
 export const COLLECTIONS = {
   repos: REPO_DEFAULTS,
   groups: GROUP_DEFAULTS,
@@ -428,6 +439,7 @@ export const COLLECTIONS = {
   repo_pull_requests: REPO_PULL_REQUEST_DEFAULTS,
   growth_sync_state: GROWTH_SYNC_DEFAULTS,
   blob_line_counts: BLOB_LINE_COUNT_DEFAULTS,
+  blob_imports: BLOB_IMPORT_DEFAULTS,
 } as const;
 
 export type CollectionName = keyof typeof COLLECTIONS;

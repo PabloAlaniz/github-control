@@ -103,6 +103,7 @@ for (const format of ['json', 'csv'] as FileFormat[]) {
         opened_at: '2026-03-01T00:00:00.000Z', merged_at: null, closed_at: null, pr_updated_at: '2026-03-01T00:00:00.000Z',
       }]);
       await s.loc.putBlobCounts([{ sha: 'abc, "1"', syntax: 'c', lines: 3, code: 2, comments: 0, blanks: 1 }]);
+      await s.loc.putBlobImports([{ sha: 'abc, "1"', reader: 'js', modules: [['@acme/ui', 2], ['a, "b"', 1]] }]);
       await s.growth.saveSyncState({
         full_name: 'acme/plain', backfill_since: null, commits_cursor: 'c, 1', commits_backfilled: false,
         newest_commit_at: null, prs_cursor: null, prs_backfilled: true, newest_pr_update_at: null, synced_at: null,
@@ -129,6 +130,7 @@ for (const format of ['json', 'csv'] as FileFormat[]) {
         pulls: await s.growth.listPullRequests({ since: '2000-01-01T00:00:00.000Z' }),
         growthState: await s.growth.getSyncState('acme/plain'),
         blobs: await s.loc.getBlobCounts(['abc, "1"']),
+        imports: await s.loc.getBlobImports(['abc, "1"']),
       };
     }
 

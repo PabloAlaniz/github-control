@@ -266,6 +266,15 @@ export interface BlobLineCount {
   blanks: number;
 }
 
+/** The modules one file content (a git blob) imports, read as JavaScript or as Python. */
+export interface BlobImports {
+  sha: string;
+  /** 'js' or 'py': how the imports were read. */
+  reader: string;
+  /** `[module, import statements]`, one per module. */
+  modules: [string, number][];
+}
+
 /** A repo whose lines have not been counted at its current tree. */
 export interface LocPendingRepo {
   full_name: string;
@@ -287,7 +296,14 @@ export interface LocStore {
   getBlobCounts(shas: string[]): Promise<BlobLineCount[]>;
   /** Adds counts to the cache; a blob already there keeps its counts (they cannot change). */
   putBlobCounts(rows: BlobLineCount[]): Promise<void>;
-  /** Repos never counted, or counted at another tree than the one the last sync saw. Deleted repos are left out. */
+  /** The cached imports of these blobs, with every reader they were read with. */
+  getBlobImports(shas: string[]): Promise<BlobImports[]>;
+  /** Adds imports to the cache; a blob already there keeps its own (they cannot change). */
+  putBlobImports(rows: BlobImports[]): Promise<void>;
+  /**
+   * Repos never counted, counted at another tree than the one the last sync saw,
+   * or counted before imports were read (no `usage` signal). Deleted repos are left out.
+   */
   listPending(): Promise<LocPendingRepo[]>;
   saveRepoLines(fullName: string, treeSha: string, totals: LineTotals): Promise<void>;
   saveAppLines(slug: string, totals: LineTotals): Promise<void>;

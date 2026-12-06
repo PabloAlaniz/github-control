@@ -1,0 +1,108 @@
+import { describe, it, expect } from 'vitest';
+import { extractImports, importReaderOf, isTestPath, packageOfSpecifier } from '@back/lib/usage/imports';
+import { indexUsage, pypiModules, type UsageRow } from '@back/lib/usage/resolve';
+
+describe('reading imports', () => {
+  it('reads JavaScript and TypeScript imports, whatever their form', () => {
+    const text = `
+import React, { useState } from 'react';
+import type { Hono } from "hono";
+import {
+  z,
+} from 'zod';
+import 'dotenv/config';
+export * from '@acme/ui/button';
+export { a } from './a';
+const fs = require('node:fs');
+const pg = require('pg');
+const lazy = await import('@acme/ui');
+import local from '../local';
+import alias from '@/lib/utils';
+// import gone from 'left-pad';
+ * import doc from 'in-a-comment';
+`;
+    expect(extractImports(text, 'js')).toEqual([
+      ['@acme/ui', 2], ['dotenv', 1], ['hono', 1], ['pg', 1], ['react', 1], ['zod', 1],
+    ]);
+  });
+
+  it('names the package of a specifier, and nothing for paths, aliases and built-ins', () => {
+    expect(packageOfSpecifier('lodash/fp')).toBe('lodash');
+    expect(packageOfSpecifier('@scope/name/deep/file.js')).toBe('@scope/name');
+    for (const specifier of ['./a', '../a', '/abs', '@/lib', '~/lib', '#internal', 'node:fs', 'https://esm.sh/x', '']) {
+      expect(packageOfSpecifier(specifier)).toBeNull();
+    }
+  });
+
+  it('reads Python imports, keeping what is imported from a namespace package', () => {
+    const text = `
+import os, sys
+import yaml as y
+import google.auth.transport.requests
+from fastapi import FastAPI, Depends
+from fastapi.responses import JSONResponse
+from google.cloud import storage
+from google.cloud.bigquery import Client
+from . import sibling
+from .models import User
+    from PIL import Image  # indented, inside a function
+# import commented
+`;
+    expect(Object.fromEntries(extractImports(text, 'py'))).toEqual({
+      os: 1, sys: 1, yaml: 1, 'google.auth.transport': 1, fastapi: 1, 'fastapi.responses': 1,
+      'google.cloud.storage': 1, 'google.cloud.bigquery': 1, pil: 1,
+    });
+  });
+
+  it('reads nothing from an empty file', () => {
+    expect(extractImports('', 'js')).toEqual([]);
+    expect(extractImports('', 'py')).toEqual([]);
+  });
+
+  it('knows which languages it reads and which paths are tests', () => {
+    expect(['TypeScript', 'JavaScript', 'Vue', 'Python', 'Go', 'JSON'].map(importReaderOf)).toEqual(['js', 'js', 'js', 'py', null, null]);
+    for (const path of ['tests/a.py', 'src/__tests__/a.ts', 'src/a.test.tsx', 'e2e/login.ts', 'app/test_api.py', 'app/api_test.py', 'conftest.py', 'src/Button.stories.tsx']) {
+      expect(isTestPath(path), path).toBe(true);
+    }
+    for (const path of ['src/a.ts', 'app/contest.py', 'src/latest/a.ts', 'attest.py']) {
+      expect(isTestPath(path), path).toBe(false);
+    }
+  });
+});
+
+describe('matching imports with declared packages', () => {
+  const rows: UsageRow[] = [
+    ['npm', 'react', 40, 55, 12], ['npm', '@acme/ui', 2, 2, 0],
+    ['pypi', 'yaml', 1, 1, 0], ['pypi', 'google', 3, 6, 1], ['pypi', 'google.cloud', 2, 3, 1], ['pypi', 'google.cloud.storage', 2, 3, 1],
+    ['pypi', 'google.auth', 1, 1, 0], ['pypi', 'google.auth.transport', 1, 1, 0],
+    ['pypi', 'google.oauth2', 1, 2, 0], ['pypi', 'fastapi', 5, 7, 2], ['pypi', 'fastapi.responses', 2, 2, 0],
+    ['pypi', 'pydantic_settings', 1, 1, 0], ['pypi', 'googlesomething', 9, 9, 9],
+  ];
+  const imports = indexUsage(rows);
+
+  it('matches npm packages by name', () => {
+    expect(imports('npm', 'react')).toEqual({ files: 40, sites: 55, test_files: 12 });
+    expect(imports('npm', '@acme/ui')).toEqual({ files: 2, sites: 2, test_files: 0 });
+    expect(imports('npm', '@types/react')).toEqual({ files: 0, sites: 0, test_files: 0 });
+  });
+
+  it('matches PyPI packages by the modules they are imported as', () => {
+    expect(imports('pypi', 'PyYAML')).toEqual({ files: 1, sites: 1, test_files: 0 });
+    expect(imports('pypi', 'google-cloud-storage')).toEqual({ files: 2, sites: 3, test_files: 1 });
+    expect(imports('pypi', 'google_auth')).toEqual({ files: 2, sites: 3, test_files: 0 });
+    expect(imports('pypi', 'pydantic-settings')).toEqual({ files: 1, sites: 1, test_files: 0 });
+    // The package's own row: a file importing two of its modules is one file.
+    expect(imports('pypi', 'fastapi')).toEqual({ files: 5, sites: 7, test_files: 2 });
+    expect(imports('pypi', 'requests')).toEqual({ files: 0, sites: 0, test_files: 0 });
+  });
+
+  it('says nothing about ecosystems whose imports are not read', () => {
+    expect(imports('go', 'golang.org/x/crypto')).toBeNull();
+  });
+
+  it('guesses the module of a package it has no entry for', () => {
+    expect(pypiModules('Typing_Extensions')).toEqual(['typing_extensions', 'typing.extensions']);
+    expect(pypiModules('httpx')).toEqual(['httpx']);
+    expect(pypiModules('beautifulsoup4')).toEqual(['bs4']);
+  });
+});

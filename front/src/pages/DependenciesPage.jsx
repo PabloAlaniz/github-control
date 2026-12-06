@@ -16,6 +16,8 @@ import { fuzzyFilter } from '../lib/fuzzy';
 import { cn } from '../lib/utils';
 
 const MAX_ROWS = 200;
+/** Files importing a package, across repos, up to which it counts as rarely imported. */
+const RARELY_IMPORTED = 2;
 
 function Stat({ icon: Icon, label, value, tone = 'text-blue-600 bg-blue-100' }) {
     return (
@@ -259,6 +261,16 @@ function Vulnerabilities() {
     );
 }
 
+const files = (count) => `${count} file${count === 1 ? '' : 's'}`;
+
+/** "12 files", with what is behind the number on hover. */
+function importsTitle(imports) {
+    const parts = [`${imports.sites} import statement${imports.sites === 1 ? '' : 's'}`];
+    if (imports.test_files > 0) parts.push(`${files(imports.test_files)} more in tests`);
+    if (imports.repos_read) parts.push(`read in ${imports.repos_read} repo${imports.repos_read === 1 ? '' : 's'}`);
+    return parts.join(' · ');
+}
+
 function PackageRow({ pkg, open, onToggle }) {
     return (
         <>
@@ -285,10 +297,15 @@ function PackageRow({ pkg, open, onToggle }) {
                 <td className="px-4 py-2 text-right tabular-nums text-gray-700" title={pkg.resolved_versions?.join(', ') || 'No lockfile pins it'}>
                     {pkg.resolved_versions?.length > 0 ? pkg.resolved_versions.length : <span className="text-gray-400">-</span>}
                 </td>
+                <td className="px-4 py-2 text-right tabular-nums text-gray-700">
+                    {pkg.imports
+                        ? <span title={importsTitle(pkg.imports)}>{pkg.imports.files + pkg.imports.test_files === 0 ? <span className="text-gray-500">none found</span> : files(pkg.imports.files)}</span>
+                        : <span className="text-gray-400" title="Source files not read yet, or imports are not read for this ecosystem">-</span>}
+                </td>
             </tr>
             {open && (
                 <tr className="bg-gray-50/60">
-                    <td colSpan={5} className="px-10 py-2">
+                    <td colSpan={6} className="px-10 py-2">
                         <ul className="space-y-1">
                             {pkg.usages.map(u => (
                                 <li key={`${u.repo}:${u.manifest}:${u.scope}`} className="flex flex-wrap items-baseline gap-x-3 text-xs">
@@ -298,6 +315,11 @@ function PackageRow({ pkg, open, onToggle }) {
                                         <span className="font-mono text-gray-500" title="Version pinned in the lockfile">→ {u.resolved.join(', ')}</span>
                                     )}
                                     <span className="text-gray-400">{u.scope} · {u.manifest}</span>
+                                    {u.imports && (
+                                        <span className="text-gray-500" title={importsTitle(u.imports)}>
+                                            {u.imports.files + u.imports.test_files === 0 ? 'no imports found' : `imported in ${files(u.imports.files)}`}
+                                        </span>
+                                    )}
                                 </li>
                             ))}
                         </ul>
@@ -317,6 +339,7 @@ export function DependenciesPage() {
     const [sharedOnly, setSharedOnly] = useState(false);
     const [divergentOnly, setDivergentOnly] = useState(false);
     const [ownOnly, setOwnOnly] = useState(false);
+    const [rarelyOnly, setRarelyOnly] = useState(false);
     const [openRows, setOpenRows] = useState(new Set());
 
     const load = async () => {
@@ -335,16 +358,18 @@ export function DependenciesPage() {
     const runtimes = data?.runtimes || [];
     const ecosystems = useMemo(() => [...new Set(packages.map(p => p.ecosystem))].sort(), [packages]);
     const hasOwn = useMemo(() => packages.some(p => p.own), [packages]);
+    const hasImports = useMemo(() => packages.some(p => p.imports), [packages]);
 
     const filtered = useMemo(() => {
         const base = packages.filter(p =>
             (ecosystem === 'all' || p.ecosystem === ecosystem) &&
             (!sharedOnly || p.repo_count > 1) &&
             (!divergentOnly || p.divergent) &&
-            (!ownOnly || p.own)
+            (!ownOnly || p.own) &&
+            (!rarelyOnly || (p.imports && p.imports.files <= RARELY_IMPORTED))
         );
         return fuzzyFilter(base, search, p => p.name);
-    }, [packages, search, ecosystem, sharedOnly, divergentOnly, ownOnly]);
+    }, [packages, search, ecosystem, sharedOnly, divergentOnly, ownOnly, rarelyOnly]);
 
     if (error) return <ErrorState variant="page" message={error} onRetry={load} />;
 
@@ -408,6 +433,7 @@ export function DependenciesPage() {
                             <Checkbox label="Used in 2+ repos" checked={sharedOnly} onChange={(e) => setSharedOnly(e.target.checked)} />
                             <Checkbox label="Divergent majors only" checked={divergentOnly} onChange={(e) => setDivergentOnly(e.target.checked)} />
                             {hasOwn && <Checkbox label="Own packages only" checked={ownOnly} onChange={(e) => setOwnOnly(e.target.checked)} />}
+                            {hasImports && <Checkbox label={`Imported in ${RARELY_IMPORTED} files or fewer`} checked={rarelyOnly} onChange={(e) => setRarelyOnly(e.target.checked)} />}
                             <span className="ml-auto text-xs text-gray-500 tabular-nums">
                                 {filtered.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${filtered.length}` : `${filtered.length} packages`}
                             </span>
@@ -420,6 +446,7 @@ export function DependenciesPage() {
                                     <th className="px-4 py-2 text-right font-semibold">Repos</th>
                                     <th className="px-4 py-2 text-left font-semibold">Major versions</th>
                                     <th className="px-4 py-2 text-right font-semibold" title="Distinct versions pinned in lockfiles">Pinned versions</th>
+                                    <th className="px-4 py-2 text-right font-semibold" title="Source files that import it, tests aside, in the repos whose files were read (JavaScript, TypeScript and Python)">Imported in</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
@@ -428,7 +455,7 @@ export function DependenciesPage() {
                                     return <PackageRow key={key} pkg={pkg} open={openRows.has(key)} onToggle={() => toggleRow(key)} />;
                                 })}
                                 {filtered.length === 0 && (
-                                    <tr><td colSpan={5} className="px-4 py-6 text-center text-gray-400">No packages match</td></tr>
+                                    <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-400">No packages match</td></tr>
                                 )}
                             </tbody>
                         </table>

@@ -2,8 +2,13 @@ import type { AppContext } from '../application/context';
 import type { SignalRecord } from '../application/ports/storage';
 import { globToRegExp, resolvePolicy } from '../domain/policy';
 import { compareVersions } from '../lib/signals/vulnerabilities';
+import { indexUsage, type PackageImports, type UsageRow } from '../lib/usage/resolve';
 
-interface Usage { repo: string; version: string; major: string | null; scope: string; manifest: string; resolved: string[] }
+interface Usage {
+  repo: string; version: string; major: string | null; scope: string; manifest: string; resolved: string[];
+  /** What the repo's code imports of it. Null when its files were not read yet, or the ecosystem's imports are not read. */
+  imports: PackageImports | null;
+}
 
 type LockRow = [ecosystem: string, name: string, version: string];
 
@@ -29,12 +34,14 @@ function resolvedVersions(locks: SignalRecord[]): Map<string, string[]> {
  * runtimes each repo declares.
  */
 export async function buildDependencyInventory(ctx: AppContext, now: Date = new Date()) {
-  const [records, repos, locks] = await Promise.all([
+  const [records, repos, locks, usage] = await Promise.all([
     ctx.storage.signals.listSignals('dependencies'),
     ctx.storage.repos.listRepos(),
     ctx.storage.signals.listSignals('lockfile'),
+    ctx.storage.signals.listSignals('usage'),
   ]);
   const resolved = resolvedVersions(locks);
+  const importsOf = new Map(usage.map((record) => [record.full_name, indexUsage((record.data.items ?? []) as UsageRow[])]));
   const ownPatterns = resolvePolicy(ctx.config).dependencies.own.map(globToRegExp);
   const active = new Set(repos.map((repo) => repo.full_name as string));
   const synced = records.filter((record) => active.has(record.full_name));
@@ -49,6 +56,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
         repo: record.full_name, version: item.version, major: item.major ?? null,
         scope: item.scope, manifest: item.manifest,
         resolved: resolved.get(`${record.full_name}\n${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`) ?? [],
+        imports: importsOf.get(record.full_name)?.(item.ecosystem, item.name) ?? null,
       });
       packages.set(key, entry);
     }
@@ -74,6 +82,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
           specs: [...new Set(pkg.usages.map((u) => u.version))].sort(),
           /** Every distinct version the lockfiles pin for it, oldest first. */
           resolved_versions: [...new Set(pkg.usages.flatMap((u) => u.resolved))].sort(compareVersions),
+          imports: totalImports(pkg.usages),
           usages: pkg.usages,
         };
       })
@@ -86,6 +95,23 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
         eol: runtime.eolDate ? runtime.eolDate <= today : null,
       }))),
   };
+}
+
+/**
+ * What the repos import of a package, added up over the repos whose files were
+ * read (`repos_read`). A repo that declares it in several manifests counts once.
+ */
+function totalImports(usages: Usage[]): (PackageImports & { repos_read: number }) | null {
+  const byRepo = new Map<string, PackageImports>();
+  for (const usage of usages) if (usage.imports) byRepo.set(usage.repo, usage.imports);
+  if (byRepo.size === 0) return null;
+  const total = { files: 0, sites: 0, test_files: 0, repos_read: byRepo.size };
+  for (const imports of byRepo.values()) {
+    total.files += imports.files;
+    total.sites += imports.sites;
+    total.test_files += imports.test_files;
+  }
+  return total;
 }
 
 export interface PackageLocation {

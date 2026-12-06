@@ -51,6 +51,8 @@ export type SignalsByKind = Record<string, Record<string, unknown>>;
 export function groupSignals(records: SignalRecord[], { summary = false } = {}): Map<string, SignalsByKind> {
   const byRepo = new Map<string, SignalsByKind>();
   for (const record of records) {
+    // Only what a signal sync collects: other stored kinds (`usage`) are read where they are needed.
+    if (!(SIGNAL_KINDS as string[]).includes(record.kind)) continue;
     const signals = byRepo.get(record.full_name) ?? {};
     const { items, ...rest } = record.data;
     signals[record.kind] = { ...(summary ? rest : record.data), checked_at: record.checked_at };

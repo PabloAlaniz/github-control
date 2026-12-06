@@ -645,6 +645,25 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         expect(await s.loc.getBlobCounts([])).toEqual([]);
       });
 
+      it('caches imports by blob and reader, keeping the first read of each', async () => {
+        await s.loc.putBlobImports([
+          { sha: 'aaa', reader: 'js', modules: [['react', 2], ['@acme/ui', 1]] },
+          { sha: 'aaa', reader: 'py', modules: [] },
+          { sha: 'bbb', reader: 'py', modules: [['fastapi', 1]] },
+        ]);
+        await s.loc.putBlobImports([{ sha: 'aaa', reader: 'js', modules: [['other', 9]] }, { sha: 'ccc', reader: 'js', modules: [["it's", 1]] }]);
+        await s.loc.putBlobImports([]);
+
+        const found = json(await s.loc.getBlobImports(['aaa', 'ccc', 'zzz']))
+          .sort((a: any, b: any) => `${a.sha}${a.reader}`.localeCompare(`${b.sha}${b.reader}`));
+        expect(found).toEqual([
+          { sha: 'aaa', reader: 'js', modules: [['react', 2], ['@acme/ui', 1]] },
+          { sha: 'aaa', reader: 'py', modules: [] },
+          { sha: 'ccc', reader: 'js', modules: [["it's", 1]] },
+        ]);
+        expect(await s.loc.getBlobImports([])).toEqual([]);
+      });
+
       it('looks up many blobs at once', async () => {
         const many = Array.from({ length: 1200 }, (_, i) => blob(`sha${i}`, 'c', i + 1));
         await s.loc.putBlobCounts(many);
@@ -663,6 +682,12 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         await s.loc.saveRepoLines('acme/a', 'tree-1', totals);
         await s.loc.saveAppLines('acme-a-web', { ...totals, loc: 20 });
         await s.loc.saveRepoLines('acme/b', 'tree-b', totals);
+
+        // Counted before imports were read: pending until the `usage` signal is there.
+        expect(json(await s.loc.listPending()).map((r: any) => r.full_name)).toEqual(['acme/a', 'acme/b', 'acme/gone']);
+        await s.signals.upsertSignal('acme/a', 'usage', { items: [] });
+        await s.signals.upsertSignal('acme/b', 'usage', { items: [] });
+        expect(json(await s.loc.listPending()).map((r: any) => r.full_name)).toEqual(['acme/gone']);
 
         const repo = json(await s.repos.getRepo('acme/a'));
         expect(repo).toMatchObject({
@@ -1228,7 +1253,7 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
         const dump = json(await s.admin.exportAll());
 
         expect(Object.keys(dump).sort()).toEqual([
-          'activity_log', 'alert_channels', 'alerts', 'blob_line_counts', 'coverage_reports', 'groups', 'growth_sync_state', 'repo_apps',
+          'activity_log', 'alert_channels', 'alerts', 'blob_imports', 'blob_line_counts', 'coverage_reports', 'groups', 'growth_sync_state', 'repo_apps',
           'repo_commits', 'repo_groups', 'repo_metrics_history', 'repo_pull_requests', 'repo_signals', 'repo_star_daily',
           'repo_traffic_daily', 'repo_traffic_sources', 'repos', 'saved_views', 'service_checks', 'services',
         ]);
