@@ -140,6 +140,18 @@ describe('traffic routes', () => {
     expect((await failed.json()).error).toBe('Traffic sync failed: boom');
   });
 
+  it('tells a rate limit apart from a repo without access', async () => {
+    mockOctokit.repos.getViews.mockRejectedValue(Object.assign(new Error('API rate limit exceeded for user'), {
+      status: 403, response: { headers: { 'x-ratelimit-remaining': '0' } },
+    }));
+    const limited = await request('/api/traffic/repo/acme/api/sync', { method: 'POST' });
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).error).toMatch(/rate limiting/);
+
+    mockOctokit.repos.getViews.mockRejectedValue(Object.assign(new Error('Too many requests'), { status: 429 }));
+    expect((await request('/api/traffic/repo/acme/api/sync', { method: 'POST' })).status).toBe(429);
+  });
+
   it('requires authentication', async () => {
     expect((await app.request('/api/traffic/summary', {}, env)).status).toBe(401);
   });
