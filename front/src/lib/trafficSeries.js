@@ -8,19 +8,34 @@ export function addDays(day, n) {
 
 export const todayUtc = () => new Date().toISOString().slice(0, 10);
 
+/** How many days GitHub can take to report traffic. */
+export const TRAFFIC_LAG_DAYS = 3;
+
+const TRAFFIC_COUNTS = ['views', 'views_unique', 'clones', 'clones_unique'];
+const isEmptyDay = (row) => TRAFFIC_COUNTS.every((key) => !Number(row[key] ?? 0));
+
 /**
  * One entry per day from the first recorded day to `end`, with `key` filled in.
  * A day without a row between two recorded days is 0. Days after the last
- * recorded one are null: GitHub has not reported them yet (it lags behind,
+ * reported one are null: GitHub has not reported them yet (it lags behind,
  * and they fill in at the next sync), which is not the same as no traffic.
  * Days before the first record stay out: they are unknown too.
+ *
+ * Repos without traffic come back from GitHub as zeros up to today, while the
+ * busy ones stop at the last day GitHub has processed. So recent days without
+ * any traffic at all (no views nor clones, within TRAFFIC_LAG_DAYS of `end`)
+ * count as not reported yet, rather than letting those zeros pass for a quiet day.
  */
 export function denseDaily(rows, key, end = todayUtc()) {
     if (!rows?.length) return [];
-    const byDay = new Map(rows.map((row) => [row.day, Number(row[key] ?? 0)]));
-    const last = rows.reduce((max, row) => (row.day > max ? row.day : max), rows[0].day);
+    const sorted = [...rows].sort((a, b) => (a.day < b.day ? -1 : 1));
+    const byDay = new Map(sorted.map((row) => [row.day, Number(row[key] ?? 0)]));
+    const lagStart = addDays(end, -TRAFFIC_LAG_DAYS);
+    let lastIndex = sorted.length - 1;
+    while (lastIndex > 0 && sorted[lastIndex].day >= lagStart && isEmptyDay(sorted[lastIndex])) lastIndex--;
+    const last = sorted[lastIndex].day;
     const out = [];
-    for (let day = rows[0].day; day <= end; day = addDays(day, 1)) {
+    for (let day = sorted[0].day; day <= end; day = addDays(day, 1)) {
         out.push({ day, value: day > last ? null : byDay.get(day) ?? 0 });
     }
     return out;
