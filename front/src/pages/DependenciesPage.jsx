@@ -13,6 +13,7 @@ import { SearchInput } from '../components/molecules/SearchInput';
 import { ErrorState } from '../components/molecules/ErrorState';
 import { apiFetch } from '../lib/api';
 import { fuzzyFilter } from '../lib/fuzzy';
+import { groupRuntimes } from '../lib/runtimes';
 import { cn } from '../lib/utils';
 
 const MAX_ROWS = 200;
@@ -33,42 +34,94 @@ function Stat({ icon: Icon, label, value, tone = 'text-blue-600 bg-blue-100' }) 
     );
 }
 
+const repoCount = (count) => `${count} repo${count === 1 ? '' : 's'}`;
+
+function RuntimeReleaseRow({ group, open, onToggle }) {
+    return (
+        <>
+            <tr className="hover:bg-gray-50/50 cursor-pointer" onClick={onToggle}>
+                <td className="py-2 pl-6 pr-4">
+                    <button type="button" className="flex items-center gap-2 rounded text-left text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" aria-expanded={open}>
+                        {open ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
+                        {group.release
+                            ? <span className="font-mono text-xs">{group.release}</span>
+                            : <span className="text-gray-600">Version not read</span>}
+                    </button>
+                </td>
+                <td className="px-4 py-2 text-right tabular-nums text-gray-700">{group.declarations.length}</td>
+                <td className="px-4 py-2">
+                    {group.eolDate ? (
+                        <span className={cn(
+                            'inline-flex rounded border px-1.5 py-0.5 text-xs font-medium',
+                            group.eol ? 'bg-red-50 text-red-700 border-red-200' : 'bg-green-50 text-green-700 border-green-200'
+                        )}>
+                            {group.eol ? 'EOL since' : 'Supported until'} {group.eolDate}
+                        </span>
+                    ) : <span className="text-gray-500">unknown</span>}
+                </td>
+            </tr>
+            {open && (
+                <tr className="bg-gray-50/60">
+                    <td colSpan={3} className="py-2 pl-12 pr-4">
+                        <ul className="space-y-1">
+                            {group.declarations.map(rt => (
+                                <li key={rt.repo} className="flex flex-wrap items-baseline gap-x-3 text-xs">
+                                    <span className="inline-flex items-center gap-1 self-center text-gray-900">{rt.repo}<RepoLink fullName={rt.repo} /></span>
+                                    <span className="font-mono text-gray-700">{rt.version}</span>
+                                    {rt.source && <span className="font-mono text-gray-500">{rt.source}</span>}
+                                </li>
+                            ))}
+                        </ul>
+                    </td>
+                </tr>
+            )}
+        </>
+    );
+}
+
+/** Runtimes by name and release, each release opening to the repos that declare it. */
 function RuntimeTable({ runtimes }) {
+    const groups = useMemo(() => groupRuntimes(runtimes), [runtimes]);
+    const [open, setOpen] = useState(new Set());
     if (runtimes.length === 0) return null;
+
+    const toggle = (key) => setOpen(prev => {
+        const next = new Set(prev);
+        if (next.has(key)) next.delete(key); else next.add(key);
+        return next;
+    });
+
     return (
         <Card className="overflow-hidden">
             <div className="px-4 py-3 border-b border-gray-100">
                 <h3 className="text-sm font-semibold text-gray-900">Runtimes</h3>
                 <Text variant="muted" className="text-xs">Declared in .nvmrc, package.json engines, .python-version, pyproject.toml or go.mod</Text>
             </div>
-            <table className="w-full text-sm">
+            <table className="w-full text-sm" aria-label="Runtimes">
                 <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
                     <tr>
-                        <th className="px-4 py-2 text-left font-semibold">Repo</th>
-                        <th className="px-4 py-2 text-left font-semibold">Runtime</th>
-                        <th className="px-4 py-2 text-left font-semibold">Declared</th>
-                        <th className="px-4 py-2 text-left font-semibold">End of life</th>
+                        <th scope="col" className="w-56 px-4 py-2 text-left font-semibold">Version</th>
+                        <th scope="col" className="w-24 px-4 py-2 text-right font-semibold">Repos</th>
+                        <th scope="col" className="px-4 py-2 text-left font-semibold">End of life</th>
                     </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
-                    {runtimes.map(rt => (
-                        <tr key={`${rt.repo}:${rt.name}`}>
-                            <td className="px-4 py-2 text-gray-900"><span className="inline-flex items-center gap-1">{rt.repo}<RepoLink fullName={rt.repo} /></span></td>
-                            <td className="px-4 py-2 text-gray-700">{rt.name}</td>
-                            <td className="px-4 py-2 font-mono text-xs text-gray-700" title={rt.source}>{rt.version}</td>
-                            <td className="px-4 py-2">
-                                {rt.eolDate ? (
-                                    <span className={cn(
-                                        'inline-flex rounded border px-1.5 py-0.5 text-xs font-medium',
-                                        rt.eol ? 'bg-red-50 text-red-700 border-red-200' : 'bg-green-50 text-green-700 border-green-200'
-                                    )}>
-                                        {rt.eol ? 'EOL since' : 'Supported until'} {rt.eolDate}
-                                    </span>
-                                ) : <span className="text-gray-400">unknown</span>}
-                            </td>
+                {groups.map(runtime => (
+                    <tbody key={runtime.name} className="divide-y divide-gray-100 border-t border-gray-100">
+                        <tr>
+                            <th scope="rowgroup" colSpan={3} className="px-4 pb-1.5 pt-3 text-left text-sm font-semibold text-gray-900">
+                                {runtime.name}
+                                <span className="ml-2 text-xs font-normal text-gray-600">
+                                    {repoCount(runtime.repos)}
+                                    {runtime.eolRepos > 0 && <span className="text-red-700"> · {runtime.eolRepos} past end of life</span>}
+                                </span>
+                            </th>
                         </tr>
-                    ))}
-                </tbody>
+                        {runtime.releases.map(group => {
+                            const key = `${runtime.name}:${group.release}`;
+                            return <RuntimeReleaseRow key={key} group={group} open={open.has(key)} onToggle={() => toggle(key)} />;
+                        })}
+                    </tbody>
+                ))}
             </table>
         </Card>
     );
@@ -459,7 +512,7 @@ export function DependenciesPage() {
                                 {filtered.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${filtered.length}` : `${filtered.length} packages`}
                             </span>
                         </div>
-                        <table className="w-full text-sm">
+                        <table className="w-full text-sm" aria-label="Packages">
                             <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
                                 <tr>
                                     <th className="px-4 py-2 text-left font-semibold">Package</th>

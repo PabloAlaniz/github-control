@@ -1,4 +1,4 @@
-import { majorOf, type RuntimeDecl } from './manifests';
+import type { RuntimeDecl } from './manifests';
 
 /**
  * End of life per runtime version. Static table: a row has to be added when a
@@ -23,17 +23,14 @@ export interface RuntimeStatus extends RuntimeDecl {
   eolDate: string | null;
 }
 
-/** Release version derived from what is declared: node → major, python → major.minor. */
+/** Release version derived from what is declared: node → major, python and go → major.minor. */
 export function runtimeRelease(name: RuntimeDecl['name'], version: string): string | null {
-  if (name === 'python') {
-    const m = /(\d+)\.(\d+)/.exec(version);
-    return m ? `${m[1]}.${m[2]}` : null;
-  }
   if (name === 'node') {
     const m = /(\d+)/.exec(version);
     return m ? m[1] : null;
   }
-  return majorOf(version);
+  const m = /(\d+)\.(\d+)/.exec(version);
+  return m ? `${m[1]}.${m[2]}` : null;
 }
 
 export function runtimeStatus(decl: RuntimeDecl): RuntimeStatus {

@@ -70,6 +70,8 @@ describe('dependencies', () => {
       expect(body.runtimes.map((r: any) => [r.repo, r.name, r.eol])).toEqual([
         ['acme/a', 'node', true], ['acme/a', 'go', null], ['acme/b', 'node', false],
       ]);
+      // The release is worked out when read: what an older sync stored for go ("1") does not show.
+      expect(body.runtimes.map((r: any) => r.release)).toEqual(['18', '1.22', '99']);
     });
 
     it('returns empty lists when nothing was synced', async () => {

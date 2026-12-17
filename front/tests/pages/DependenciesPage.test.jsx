@@ -32,11 +32,11 @@ const payload = {
     runtimes: [
         { repo: 'me/a', name: 'node', version: '18', source: '.nvmrc', release: '18', eolDate: '2025-04-30', eol: true },
         { repo: 'me/b', name: 'node', version: '22', source: '.nvmrc', release: '22', eolDate: '2027-04-30', eol: false },
-        { repo: 'me/c', name: 'go', version: '1.22', source: 'go.mod', release: '1', eolDate: null, eol: null },
+        { repo: 'me/c', name: 'go', version: '1.22', source: 'go.mod', release: '1.22', eolDate: null, eol: null },
     ],
 };
 const respond = (body, ok = true) => Promise.resolve({ ok, json: () => Promise.resolve(body) });
-const packageNames = () => screen.getAllByRole('button', { expanded: false }).map(b => b.textContent);
+const packageNames = () => within(screen.getByRole('table', { name: 'Packages' })).getAllByRole('button', { expanded: false }).map(b => b.textContent);
 
 describe('DependenciesPage', () => {
     const navigate = vi.fn();
@@ -92,6 +92,35 @@ describe('DependenciesPage', () => {
 
         fireEvent.click(screen.getByText('react'));
         expect(screen.queryByText('^17.0.2')).not.toBeInTheDocument();
+    });
+
+    it('groups runtimes by name and release, and opens a release to show its repos', async () => {
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            runtimes: [
+                ...payload.runtimes,
+                { repo: 'me/d', name: 'node', version: '>=18.17', source: 'package.json', release: '18', eolDate: '2025-04-30', eol: true },
+                { repo: 'me/e', name: 'node', version: 'lts/*', source: 'apps/web/.nvmrc', release: null, eolDate: null, eol: null },
+            ],
+        }));
+        render(<DependenciesPage />);
+        const table = within(await screen.findByRole('table', { name: 'Runtimes' }));
+
+        expect(table.getAllByRole('rowgroup').slice(1).map(group => within(group).getAllByRole('row')[0].textContent)).toEqual([
+            'go1 repo', 'node4 repos · 2 past end of life',
+        ]);
+        expect(table.getAllByRole('button').map(b => b.textContent)).toEqual(['1.22', '18', '22', 'Version not read']);
+        expect(table.getByRole('button', { name: '18' }).closest('tr')).toHaveTextContent('2EOL since 2025-04-30');
+        expect(table.queryByText('me/d')).not.toBeInTheDocument();
+
+        fireEvent.click(table.getByRole('button', { name: '18' }));
+        expect(table.getByRole('button', { name: '18' })).toHaveAttribute('aria-expanded', 'true');
+        expect(table.getByText('me/d').closest('li')).toHaveTextContent('me/d>=18.17package.json');
+        expect(table.getByText('me/a')).toBeInTheDocument();
+        expect(table.queryByText('me/b')).not.toBeInTheDocument();
+
+        fireEvent.click(table.getByRole('button', { name: '18' }));
+        expect(table.queryByText('me/d')).not.toBeInTheDocument();
     });
 
     it('explains how to get data when nothing was synced', async () => {

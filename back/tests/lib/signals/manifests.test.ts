@@ -267,7 +267,8 @@ describe('runtimes', () => {
     expect(runtimeRelease('node', 'lts/iron')).toBeNull();
     expect(runtimeRelease('python', '^3.10')).toBe('3.10');
     expect(runtimeRelease('python', '3')).toBeNull();
-    expect(runtimeRelease('go', '1.22.3')).toBe('1');
+    expect(runtimeRelease('go', '1.22.3')).toBe('1.22');
+    expect(runtimeRelease('go', '1')).toBeNull();
   });
 
   it('attaches the end-of-life date when known', () => {

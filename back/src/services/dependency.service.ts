@@ -2,6 +2,7 @@ import type { AppContext } from '../application/context';
 import type { SignalRecord } from '../application/ports/storage';
 import { globToRegExp, resolvePolicy } from '../domain/policy';
 import { majorOf } from '../lib/signals/manifests';
+import { runtimeRelease } from '../lib/signals/runtimes';
 import { compareVersions } from '../lib/signals/vulnerabilities';
 import { indexUsage, type PackageImports, type UsageRow } from '../lib/usage/resolve';
 
@@ -107,6 +108,8 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
       ((record.data.runtimes ?? []) as Record<string, any>[]).map((runtime) => ({
         repo: record.full_name,
         ...runtime,
+        // Worked out again here, so a change in how releases are told apart shows without a new sync.
+        release: runtimeRelease(runtime.name, String(runtime.version ?? '')),
         eol: runtime.eolDate ? runtime.eolDate <= today : null,
       }))),
   };
