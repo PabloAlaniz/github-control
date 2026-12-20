@@ -92,6 +92,29 @@ describe('dependencies', () => {
       expect(inventory.packages[0]).toMatchObject({ name: 'zod', repo_count: 1, divergent: false });
       expect(inventory.packages[0].usages).toHaveLength(2);
     });
+
+    it('takes the spellings of a Python package as one package, and those of an npm one as they are', async () => {
+      const pypi = (name: string) => ({ ...item(name, '>=4', '4'), ecosystem: 'pypi', manifest: 'requirements.txt' });
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [pypi('typing_extensions'), item('lodash.merge', '^4.0.0', '4')] });
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [pypi('typing-extensions'), pypi('typing.extensions'), item('lodash-merge', '^4.0.0', '4')] });
+
+      const { packages } = await buildDependencyInventory({ config: env, storage });
+
+      expect(packages.map((pkg) => [pkg.ecosystem, pkg.name, pkg.repo_count])).toEqual([
+        ['pypi', 'typing-extensions', 2], ['npm', 'lodash-merge', 1], ['npm', 'lodash.merge', 1],
+      ]);
+      expect(packages[0].usages.map((usage) => usage.repo)).toEqual(['acme/a', 'acme/b', 'acme/b']);
+    });
+
+    it('marks a Python package as own whichever of its spellings the pattern was written for', async () => {
+      env.POLICY = "dependencies: { own: ['acme_toolkit*'] }";
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [{ ...item('acme_toolkit_lib', '>=1', '1'), ecosystem: 'pypi' }] });
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [{ ...item('acme-toolkit-lib', '>=1', '1'), ecosystem: 'pypi' }] });
+
+      const { packages } = await buildDependencyInventory({ config: env, storage });
+
+      expect(packages).toMatchObject([{ name: 'acme-toolkit-lib', own: true, repo_count: 2 }]);
+    });
   });
 
   describe('own packages and version spread', () => {
@@ -148,7 +171,7 @@ describe('dependencies', () => {
         ['acme/a', { files: 30, sites: 41, test_files: 8 }], ['acme/a', { files: 30, sites: 41, test_files: 8 }], ['acme/b', null],
       ]);
       expect(byName['left-pad'].imports).toEqual({ files: 0, sites: 0, test_files: 0, repos_read: 1 });
-      expect(byName.PyYAML.imports).toEqual({ files: 1, sites: 1, test_files: 0, repos_read: 1 });
+      expect(byName.pyyaml.imports).toEqual({ files: 1, sites: 1, test_files: 0, repos_read: 1 });
       expect(byName['not-declared']).toBeUndefined();
     });
 
@@ -186,7 +209,7 @@ describe('dependencies', () => {
       // The answer one repo got serves every repo that declares the package.
       expect(byName.react.usages.map((u: any) => [u.repo, u.behind])).toEqual([['acme/a', 2], ['acme/b', 0]]);
       expect(byName.vite).toMatchObject({ latest: { latest: '8.0.1', deprecated: 'moved' }, usages: [expect.objectContaining({ behind: null })] });
-      expect(byName.Fast_API).toMatchObject({ latest: { major: '0.115' }, usages: [expect.objectContaining({ behind: 1 })] });
+      expect(byName['fast-api']).toMatchObject({ latest: { major: '0.115' }, usages: [expect.objectContaining({ behind: 1 })] });
       expect(byName.unlisted).toMatchObject({ latest: null, usages: [expect.objectContaining({ behind: null })] });
     });
 

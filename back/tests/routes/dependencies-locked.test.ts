@@ -37,7 +37,7 @@ describe('dependencies with lockfiles', () => {
     expect(usage('react', 'acme/api')).toMatchObject({ version: '^18.2.0', resolved: ['18.3.1'] });
     expect(usage('react', 'acme/web')).toMatchObject({ version: '^19.0.0', resolved: ['19.1.0'] });
     // Python names match whatever their case or separators.
-    expect(usage('PyYAML', 'acme/api').resolved).toEqual(['6.0.2']);
+    expect(usage('pyyaml', 'acme/api').resolved).toEqual(['6.0.2']);
   });
 
   it('leaves the resolved version empty for a repo without a lockfile', async () => {

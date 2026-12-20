@@ -54,12 +54,17 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
   const synced = records.filter((record) => active.has(record.full_name));
   const today = now.toISOString().slice(0, 10);
 
-  const packages = new Map<string, { ecosystem: string; name: string; usages: Usage[] }>();
+  const packages = new Map<string, { ecosystem: string; name: string; spellings: Set<string>; usages: Usage[] }>();
   for (const record of synced) {
     for (const item of (record.data.items ?? []) as Record<string, any>[]) {
-      const key = `${item.ecosystem}\n${item.name}`;
-      const entry = packages.get(key) ?? { ecosystem: item.ecosystem, name: item.name, usages: [] as Usage[] };
-      const newest = latest.get(`${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`);
+      // One package however each repo spells it: `typing_extensions` is `typing-extensions`.
+      const key = `${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`;
+      const entry = packages.get(key) ?? {
+        ecosystem: item.ecosystem, name: item.ecosystem === 'pypi' ? normalize('pypi', item.name) : item.name,
+        spellings: new Set<string>(), usages: [] as Usage[],
+      };
+      entry.spellings.add(item.name);
+      const newest = latest.get(key);
       entry.usages.push({
         behind: newest ? majorsBehind(item.major ?? null, newest.latest) : null,
         repo: record.full_name, version: item.version, major: item.major ?? null,
@@ -88,7 +93,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
           ecosystem: pkg.ecosystem,
           name: pkg.name,
           /** Published by the owner of the dashboard, as the policy's `dependencies.own` says. */
-          own: ownPatterns.some((pattern) => pattern.test(pkg.name)),
+          own: ownPatterns.some((pattern) => pattern.test(pkg.name) || [...pkg.spellings].some((spelling) => pattern.test(spelling))),
           repo_count: new Set(pkg.usages.map((u) => u.repo)).size,
           majors,
           divergent: majors.length > 1,
