@@ -389,6 +389,90 @@ describe('DependenciesPage', () => {
         expect(table.getByText('me/c').closest('li')).not.toHaveTextContent('supports');
     });
 
+    describe('declared and never imported', () => {
+        const [react, vitest, fastapi] = payload.packages;
+        const withImports = { ...payload, packages: [{ ...react, imports: { files: 0, sites: 0, test_files: 0, kind: 'none', repos_read: 2, unused_repos: 1 } }, vitest, fastapi] };
+        const unused = {
+            repos_read: 3,
+            repos: [
+                {
+                    repo: 'me/a',
+                    packages: [
+                        { ecosystem: 'npm', name: 'moment', version: '^2.30.0', scope: 'prod', manifest: 'package.json', tree: { brings: 1, exclusive: 1 } },
+                        { ecosystem: 'npm', name: 'react', version: '^17.0.2', scope: 'prod', manifest: 'package.json', tree: { brings: 4, exclusive: 2 } },
+                    ],
+                    together: { tree: 40, removed: 5, vulnerabilities: 2 },
+                },
+                { repo: 'me/b', packages: [{ ecosystem: 'npm', name: 'left-pad', version: '^1.3.0', scope: 'prod', manifest: 'package.json', tree: null }], together: { tree: 12, removed: 0, vulnerabilities: 0 } },
+                { repo: 'me/c', packages: [{ ecosystem: 'pypi', name: 'six', version: '*', scope: 'prod', manifest: 'requirements.txt', tree: null }], together: null },
+            ],
+        };
+        const removal = {
+            repo: 'me/a', available: true, packages: [], tree: 40, remaining: 35, vulnerabilities: [], truncated: false,
+            removed: ['moment', 'react', 'scheduler', 'loose-envify', 'js-tokens'].map(name => ({ ecosystem: 'npm', name, version: '1.0.0' })),
+        };
+        const mock = (list = unused, inventory = withImports) => api.apiFetch.mockImplementation((path) => (
+            path === '/api/dependencies/unused' ? respond(list) : path.startsWith('/api/dependencies/removal') ? respond(removal) : respond(inventory)
+        ));
+
+        it('lists per repo what nothing imports, and what removing all of it would take off', async () => {
+            mock();
+            render(<DependenciesPage />);
+            const table = within(await screen.findByRole('table', { name: 'Unused dependencies' }));
+
+            expect(screen.getByText(/4 packages across 3 repos/)).toBeInTheDocument();
+            expect(table.getByText('me/a').closest('tr')).toHaveTextContent('moment, react');
+            expect(table.getByText('me/a').closest('tr')).toHaveTextContent('takes 5 packages of 40 · 2 known vulnerabilities');
+            // Nothing would leave: there is nothing to show.
+            expect(table.getByText('me/b').closest('tr')).toHaveTextContent('takes 0 packages of 12');
+            expect(table.getByText('me/c').closest('tr')).toHaveTextContent('no tree');
+            expect(table.getAllByRole('button')).toHaveLength(1);
+        });
+
+        it('shows what would leave a repo without all of them, asked for at once', async () => {
+            mock();
+            render(<DependenciesPage />);
+            fireEvent.click(await screen.findByRole('button', { name: 'Show what would leave me/a' }));
+
+            const status = (await screen.findByText(/Removing them would take/)).closest('[role="status"]');
+            expect(api.apiFetch).toHaveBeenCalledWith('/api/dependencies/removal?repo=me%2Fa&package=moment&package=react');
+            expect(status).toHaveTextContent('Removing them would take 5 packages of 40 off the tree of me/a:');
+            expect(status).toHaveTextContent('moment 1.0.0, react 1.0.0, scheduler 1.0.0');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Hide what would leave me/a' }));
+            expect(screen.queryByText(/Removing them would take/)).not.toBeInTheDocument();
+        });
+
+        it('names the first packages of a long list, and shows the first repos until asked for all', async () => {
+            const many = (count) => Array.from({ length: count }, (_, index) => ({ ecosystem: 'npm', name: `pkg-${index}`, version: '*', scope: 'prod', manifest: 'package.json', tree: null }));
+            mock({ repos_read: 12, repos: Array.from({ length: 12 }, (_, index) => ({ repo: `me/r${String(index).padStart(2, '0')}`, packages: many(index === 0 ? 11 : 1), together: null })) });
+            render(<DependenciesPage />);
+            const table = within(await screen.findByRole('table', { name: 'Unused dependencies' }));
+
+            expect(table.getByText('me/r00').closest('tr')).toHaveTextContent('pkg-7 and 3 more');
+            expect(table.queryByText('me/r10')).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Show all 12 repos' }));
+            expect(table.getByText('me/r11')).toBeInTheDocument();
+        });
+
+        it('stays out of the way with nothing to list, when the request fails, and before any import was read', async () => {
+            mock({ repos_read: 3, repos: [] });
+            const { unmount } = render(<DependenciesPage />);
+            await waitFor(() => expect(api.apiFetch).toHaveBeenCalledWith('/api/dependencies/unused'));
+            expect(screen.queryByText('Declared, never imported')).not.toBeInTheDocument();
+            unmount();
+
+            api.apiFetch.mockImplementation((path) => (path === '/api/dependencies/unused' ? respond({ error: 'x' }, false) : respond(withImports)));
+            render(<DependenciesPage />).unmount();
+
+            vi.clearAllMocks();
+            mock(unused, payload);
+            render(<DependenciesPage />);
+            await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+            expect(api.apiFetch).not.toHaveBeenCalledWith('/api/dependencies/unused');
+        });
+    });
+
     describe('what a dependency brings along', () => {
         const [react, vitest, fastapi] = payload.packages;
         const withTrees = {

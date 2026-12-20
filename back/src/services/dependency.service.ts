@@ -58,6 +58,11 @@ function treeImpacts(locks: SignalRecord[]): Map<string, { brings: number; exclu
  * runtimes each repo declares.
  */
 export async function buildDependencyInventory(ctx: AppContext, now: Date = new Date()) {
+  return (await gatherInventory(ctx, now)).inventory;
+}
+
+/** The inventory, with the signals it was built from for whoever asks more of them. */
+async function gatherInventory(ctx: AppContext, now: Date) {
   const [records, repos, locks, usage, registry] = await Promise.all([
     ctx.storage.signals.listSignals('dependencies'),
     ctx.storage.repos.listRepos(),
@@ -100,7 +105,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
   }
 
   const lockedRepos = locks.filter((record) => active.has(record.full_name) && record.data.total > 0);
-  return {
+  const inventory = {
     repos_synced: synced.length,
     /** Repos with a lockfile, and how many pinned packages they add up to. */
     locked: { repos: lockedRepos.length, packages: lockedRepos.reduce((sum, record) => sum + (Number(record.data.total) || 0), 0) },
@@ -150,6 +155,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
         };
       })),
   };
+  return { inventory, locks, usage, active };
 }
 
 /**
@@ -270,35 +276,100 @@ export interface RemovalSimulation {
 export async function simulateDependencyRemoval(ctx: AppContext, repo: string, names: string[]): Promise<RemovalSimulation> {
   const signals = await ctx.storage.signals.getRepoSignals(repo);
   const lock = signals.find((signal) => signal.kind === 'lockfile')?.data;
-  const items = (lock?.items ?? []) as LockRow[];
   const graph = (lock?.graph ?? null) as LockGraph | null;
   const wanted = [...new Set(names.map((name) => name.trim()).filter(Boolean))];
-  if (!graph) {
+  // By name alone: in whichever ecosystem of the repo's tree a package of that name is.
+  const keysOf = (name: string) => (graph?.ecosystems ?? []).map((ecosystem) => packageKey(ecosystem, name));
+  const result = removalOf(lock, signals.find((signal) => signal.kind === 'vulnerabilities')?.data, new Set(wanted.flatMap(keysOf)));
+  if (!result) {
     return { repo, available: false, packages: wanted.map((name) => ({ name, status: 'absent' })), tree: 0, remaining: 0, removed: [], vulnerabilities: [], truncated: false };
   }
-
-  const packages = items.map(([ecosystem, name]) => ({ ecosystem, name }));
-  const keysOf = (name: string) => graph.ecosystems.map((ecosystem) => packageKey(ecosystem, name));
-  const direct = new Set(graph.roots.map((index) => packageKey(packages[index].ecosystem, packages[index].name)));
-  const pinned = new Set(packages.map((pkg) => packageKey(pkg.ecosystem, pkg.name)));
-  const { tree, removed } = simulateRemoval(packages, graph, new Set(wanted.flatMap(keysOf)));
-  const gone = new Set(removed.map((index) => items[index].join('\n')));
-  const findings = (signals.find((signal) => signal.kind === 'vulnerabilities')?.data.items ?? []) as Record<string, any>[];
-
   return {
     repo,
     available: true,
     packages: wanted.map((name) => ({
       name,
-      status: keysOf(name).some((key) => direct.has(key)) ? 'direct' : keysOf(name).some((key) => pinned.has(key)) ? 'transitive' : 'absent',
+      status: keysOf(name).some((key) => result.direct.has(key)) ? 'direct' : keysOf(name).some((key) => result.pinned.has(key)) ? 'transitive' : 'absent',
     })),
+    tree: result.tree,
+    remaining: result.tree - result.removed.length,
+    removed: result.removed,
+    vulnerabilities: result.vulnerabilities,
+    truncated: lock?.truncated === true,
+  };
+}
+
+/**
+ * What a repo's stored tree would lose without the dependencies of the given
+ * keys (`packageKey`), and the known vulnerabilities that would go along.
+ * Null when its lockfiles record no tree.
+ */
+function removalOf(lock: Record<string, any> | undefined, vulnerabilities: Record<string, any> | undefined, remove: Set<string>) {
+  const graph = (lock?.graph ?? null) as LockGraph | null;
+  if (!graph) return null;
+  const items = (lock?.items ?? []) as LockRow[];
+  const packages = items.map(([ecosystem, name]) => ({ ecosystem, name }));
+  const { tree, removed } = simulateRemoval(packages, graph, remove);
+  const gone = new Set(removed.map((index) => items[index].join('\n')));
+  return {
     tree,
-    remaining: tree - removed.length,
     removed: removed.map((index) => ({ ecosystem: items[index][0], name: items[index][1], version: items[index][2] })),
-    vulnerabilities: findings
+    vulnerabilities: ((vulnerabilities?.items ?? []) as Record<string, any>[])
       .filter((finding) => gone.has(`${finding.ecosystem}\n${finding.name}\n${finding.version}`))
       .map((finding) => ({ id: finding.id, ecosystem: finding.ecosystem, name: finding.name, version: finding.version, severity: finding.severity })),
-    truncated: lock?.truncated === true,
+    direct: new Set(graph.roots.map((index) => packageKey(packages[index].ecosystem, packages[index].name))),
+    pinned: new Set(packages.map((pkg) => packageKey(pkg.ecosystem, pkg.name))),
+  };
+}
+
+export interface UnusedDependencies {
+  /** Repos whose source files were read for imports: of the others nothing can be said. */
+  repos_read: number;
+  repos: {
+    repo: string;
+    /** What the repo declares and imports nowhere, tooling aside, with what each brings into its tree. */
+    packages: { ecosystem: string; name: string; version: string; scope: string; manifest: string; tree: { brings: number; exclusive: number } | null }[];
+    /**
+     * What removing all of them at once would take off the tree: more than the sum of each when two of them
+     * share what they bring. Null when the repo's lockfiles do not record the tree.
+     */
+    together: { tree: number; removed: number; vulnerabilities: number } | null;
+  }[];
+}
+
+/**
+ * Per repo, the dependencies it declares and no source file of it imports,
+ * leaving out what is not meant to be imported (tooling, development-only
+ * packages) and what only tests import: where a declaration may be a
+ * leftover. Biggest saving first. A package used without an import (from a
+ * config file, the command line, a plugin name) is not seen, so this is a
+ * list to check, not to act on blindly.
+ */
+export async function listUnusedDependencies(ctx: AppContext, now: Date = new Date()): Promise<UnusedDependencies> {
+  const [{ inventory, locks, usage, active }, findings] = await Promise.all([gatherInventory(ctx, now), ctx.storage.signals.listSignals('vulnerabilities')]);
+  const byRepo = new Map<string, UnusedDependencies['repos'][number]['packages']>();
+  for (const pkg of inventory.packages) {
+    for (const use of pkg.usages) {
+      if (use.imports?.kind !== 'none') continue;
+      const packages = byRepo.get(use.repo) ?? [];
+      // Declared in two manifests of the repo: once is enough.
+      if (!packages.some((known) => known.ecosystem === pkg.ecosystem && known.name === pkg.name)) {
+        packages.push({ ecosystem: pkg.ecosystem, name: pkg.name, version: use.version, scope: use.scope, manifest: use.manifest, tree: use.tree });
+      }
+      byRepo.set(use.repo, packages);
+    }
+  }
+
+  const lockOf = new Map(locks.map((record) => [record.full_name, record.data]));
+  const findingsOf = new Map(findings.map((record) => [record.full_name, record.data]));
+  const repos = [...byRepo.entries()].map(([repo, packages]) => {
+    packages.sort((a, b) => (b.tree?.exclusive ?? -1) - (a.tree?.exclusive ?? -1) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const result = removalOf(lockOf.get(repo), findingsOf.get(repo), new Set(packages.map((pkg) => packageKey(pkg.ecosystem, pkg.name))));
+    return { repo, packages, together: result && { tree: result.tree, removed: result.removed.length, vulnerabilities: result.vulnerabilities.length } };
+  });
+  return {
+    repos_read: usage.filter((record) => active.has(record.full_name)).length,
+    repos: repos.sort((a, b) => (b.together?.removed ?? -1) - (a.together?.removed ?? -1) || b.packages.length - a.packages.length || (a.repo < b.repo ? -1 : 1)),
   };
 }
 

@@ -28,6 +28,7 @@ import { dedupeRuntimes } from '../src/lib/signals/runtimes';
 import { findRuntimeFiles, parseRuntimeFile } from '../src/lib/signals/runtime-files';
 import { summarizeAlerts, type SecurityAlert } from '../src/lib/signals/security';
 import { analyzeStandards } from '../src/lib/signals/standards';
+import { isToolPackage, pypiModules, type UsageRow } from '../src/lib/usage/resolve';
 
 const FILE = fileURLToPath(new URL('../../docs/demo/demo-data.json', import.meta.url).href);
 const POLICY = buildPolicy(parsePolicyDocument(
@@ -199,6 +200,34 @@ const TRANSITIVE: Record<string, [string, string[]][]> = {
 };
 
 /** A lockfile for the repo: each declared dependency at a resolved version, plus what it drags in. */
+/** Dependencies a repo still declares and no longer imports: the client it moved away from, the validation it dropped. */
+const LEFTOVERS: Record<string, string[]> = {
+  'analytics-dashboard': ['zod'],
+  'billing-worker': ['httpx'],
+  'data-pipeline': ['httpx'],
+};
+
+/**
+ * What the repo's source files import: everything it declares but its
+ * leftovers. Null where no file of a language whose imports are read was
+ * counted.
+ */
+function usage(repo: Row) {
+  const declared = dependencies(repo.name).items.filter((item) => item.ecosystem === 'npm' || item.ecosystem === 'pypi');
+  if (declared.length === 0) return null;
+  const rand = random(`${repo.name}:usage`);
+  const items: UsageRow[] = [];
+  for (const item of declared) {
+    // Tooling is run, not imported; what is left behind is a dependency of the product.
+    if (isToolPackage(item.ecosystem, item.name) || item.scope === 'dev' || LEFTOVERS[repo.name]?.includes(item.name)) continue;
+    const files = 1 + Math.floor(rand() * 30);
+    const module = item.ecosystem === 'pypi' ? pypiModules(item.name)[0] : item.name;
+    items.push([item.ecosystem, module, files, files + Math.floor(rand() * files), Math.floor(rand() * 6)]);
+  }
+  items.sort((a, b) => b[2] + b[4] - (a[2] + a[4]) || (a[1] < b[1] ? -1 : 1));
+  return { tree_sha: `demo-${repo.name}`, files_read: 40 + Math.floor(rand() * 400), total: items.length, items };
+}
+
 function lockfile(repo: Row, tidy: number) {
   const declared = dependencies(repo.name);
   const files: Record<string, string> = { npm: 'package-lock.json', pypi: 'poetry.lock', go: 'go.sum', cargo: 'Cargo.lock' };
@@ -634,6 +663,8 @@ for (const repo of file.data.repos as Row[]) {
     lockfile: lockfile(repo, tidy),
   };
   (byKind as Row).vulnerabilities = vulnerabilities(byKind.lockfile);
+  const imports = usage(repo);
+  if (imports) (byKind as Row).usage = imports;
   for (const [kind, data] of Object.entries(byKind)) {
     signals.push({ id: signals.length + 1, full_name: repo.full_name, kind, data, checked_at: checkedAt });
   }

@@ -391,17 +391,22 @@ const packageCount = (count) => `${count} package${count === 1 ? '' : 's'}`;
 
 /** How many of the removed packages are listed before the rest is summed up. */
 const MAX_REMOVED_SHOWN = 40;
+/** As many as the API simulates in one request. */
+const MAX_REMOVED_AT_ONCE = 50;
 
 /**
  * What would leave a repo's dependency tree without one of its dependencies.
  * Asked for when opened: the tree is read from the lockfiles of the last sync.
  */
-function RemovalPreview({ repo, name }) {
+function RemovalPreview({ repo, names }) {
     const [state, setState] = useState({ loading: true });
+    // The packages as one value: the list is a new array on every render.
+    const query = names.slice(0, MAX_REMOVED_AT_ONCE).map(name => `package=${encodeURIComponent(name)}`).join('&');
+    const several = names.length > 1;
 
     useEffect(() => {
         let active = true;
-        apiFetch(`/api/dependencies/removal?repo=${encodeURIComponent(repo)}&package=${encodeURIComponent(name)}`)
+        apiFetch(`/api/dependencies/removal?repo=${encodeURIComponent(repo)}&${query}`)
             .then(async (res) => {
                 const body = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
@@ -409,20 +414,24 @@ function RemovalPreview({ repo, name }) {
             })
             .catch((err) => { if (active) setState({ error: err.message }); });
         return () => { active = false; };
-    }, [repo, name]);
+    }, [repo, query]);
 
     if (state.loading) return <p className="basis-full text-gray-500" role="status">Working out what would leave…</p>;
     if (state.error) return <p className="basis-full text-red-600" role="alert">{state.error}</p>;
     const { result } = state;
     if (!result.available) return <p className="basis-full text-gray-500" role="status">The lockfiles of {repo} do not record what requires what, as of the last sync.</p>;
     if (result.removed.length === 0) {
-        return <p className="basis-full text-gray-600" role="status">Nothing would leave the tree of {repo}: another of its dependencies requires {name} too.</p>;
+        return (
+            <p className="basis-full text-gray-600" role="status">
+                Nothing would leave the tree of {repo}: {several ? 'its lockfiles do not pin them, or other dependencies require them too.' : `another of its dependencies requires ${names[0]} too.`}
+            </p>
+        );
     }
     const shown = result.removed.slice(0, MAX_REMOVED_SHOWN);
     return (
         <div className="basis-full rounded border border-gray-200 bg-white px-3 py-2 text-gray-700" role="status">
             <p>
-                Removing it would take {packageCount(result.removed.length)} of {result.tree} off the tree of {repo}
+                Removing {several ? 'them' : 'it'} would take {packageCount(result.removed.length)} of {result.tree} off the tree of {repo}
                 {result.vulnerabilities.length > 0 && (
                     <span className="text-amber-700">, and {result.vulnerabilities.length} known {result.vulnerabilities.length === 1 ? 'vulnerability' : 'vulnerabilities'} with {result.removed.length === 1 ? 'it' : 'them'}</span>
                 )}
@@ -453,12 +462,113 @@ function UsageTree({ usage, name }) {
             >
                 {open ? 'Hide removal' : 'Simulate removal'}
             </button>
-            {open && <RemovalPreview repo={usage.repo} name={name} />}
+            {open && <RemovalPreview repo={usage.repo} names={[name]} />}
         </>
     );
 }
 
 /** Few files of the product import it, or none does: tests and tooling are not what the filter is after. */
+const MAX_UNUSED_NAMED = 8;
+
+/**
+ * Per repo, what it declares and none of its source files imports, tooling
+ * aside: where to look for leftovers, with what going without all of them
+ * would take off the repo's tree.
+ */
+function UnusedDependencies() {
+    const [data, setData] = useState(null);
+    const [open, setOpen] = useState(new Set());
+    const [showAll, setShowAll] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        apiFetch('/api/dependencies/unused')
+            .then((res) => (res.ok ? res.json() : null))
+            .then((body) => { if (active && Array.isArray(body?.repos)) setData(body); })
+            .catch(() => {});
+        return () => { active = false; };
+    }, []);
+
+    if (!data || data.repos.length === 0) return null;
+    const toggle = (repo) => setOpen(prev => {
+        const next = new Set(prev);
+        if (next.has(repo)) next.delete(repo); else next.add(repo);
+        return next;
+    });
+    const visible = showAll ? data.repos : data.repos.slice(0, 10);
+    const total = data.repos.reduce((sum, entry) => sum + entry.packages.length, 0);
+
+    return (
+        <Card className="overflow-hidden">
+            <div className="px-4 py-3 border-b border-gray-100">
+                <h3 className="text-sm font-semibold text-gray-900">Declared, never imported</h3>
+                <Text variant="muted" className="text-xs">
+                    {packageCount(total)} across {repos(data.repos.length)} that no source file of the repo imports, tooling aside.
+                    A package used from a config file or the command line is not seen: check before removing.
+                </Text>
+            </div>
+            <table className="w-full text-sm" aria-label="Unused dependencies">
+                <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
+                    <tr>
+                        <th scope="col" className="px-4 py-2 text-left font-semibold">Repo</th>
+                        <th scope="col" className="px-4 py-2 text-left font-semibold">Not imported</th>
+                        <th scope="col" className="w-96 px-4 py-2 text-left font-semibold" title="What removing all of them at once would take off the repo's dependency tree, from its lockfiles">Removing them all</th>
+                    </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                    {visible.map(({ repo, packages, together }) => {
+                        const names = packages.map(pkg => pkg.name);
+                        return (
+                            <React.Fragment key={repo}>
+                                <tr className="align-top">
+                                    <td className="px-4 py-2 text-gray-900"><span className="inline-flex items-center gap-1">{repo}<RepoLink fullName={repo} /></span></td>
+                                    <td className="px-4 py-2 font-mono text-xs text-gray-700">
+                                        {names.slice(0, MAX_UNUSED_NAMED).join(', ')}
+                                        {names.length > MAX_UNUSED_NAMED && <span className="font-sans text-gray-500"> and {names.length - MAX_UNUSED_NAMED} more</span>}
+                                    </td>
+                                    <td className="px-4 py-2 text-xs text-gray-700">
+                                        {together ? (
+                                            <span className="flex flex-wrap items-baseline gap-x-3">
+                                                <span>
+                                                    takes {packageCount(together.removed)} of {together.tree}
+                                                    {together.vulnerabilities > 0 && <span className="text-amber-700"> · {together.vulnerabilities} known {together.vulnerabilities === 1 ? 'vulnerability' : 'vulnerabilities'}</span>}
+                                                </span>
+                                                {together.removed > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        className="rounded text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                                                        aria-expanded={open.has(repo)}
+                                                        aria-label={`${open.has(repo) ? 'Hide' : 'Show'} what would leave ${repo}`}
+                                                        onClick={() => toggle(repo)}
+                                                    >
+                                                        {open.has(repo) ? 'Hide' : 'Show'}
+                                                    </button>
+                                                )}
+                                            </span>
+                                        ) : <span className="text-gray-500" title="The repo's lockfiles do not record what requires what">no tree</span>}
+                                    </td>
+                                </tr>
+                                {open.has(repo) && (
+                                    <tr className="bg-gray-50/60">
+                                        <td colSpan={3} className="px-4 py-2 text-xs"><RemovalPreview repo={repo} names={names} /></td>
+                                    </tr>
+                                )}
+                            </React.Fragment>
+                        );
+                    })}
+                </tbody>
+            </table>
+            {data.repos.length > visible.length && (
+                <div className="border-t border-gray-100 px-4 py-2">
+                    <button type="button" className="rounded text-sm text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" onClick={() => setShowAll(true)}>
+                        Show all {data.repos.length} repos
+                    </button>
+                </div>
+            )}
+        </Card>
+    );
+}
+
 const isRarelyImported = (imports) => {
     const kind = importKind(imports);
     return kind === 'none' || (kind === 'code' && imports.files <= RARELY_IMPORTED);
@@ -641,6 +751,7 @@ export function DependenciesPage() {
                     <RuntimeTable runtimes={runtimes} />
                     {data.locked?.repos > 0 && <Vulnerabilities />}
                     {data.locked?.repos > 0 && <PackageFinder />}
+                    {hasImports && <UnusedDependencies />}
 
                     <Card className="overflow-hidden">
                         <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-gray-100">

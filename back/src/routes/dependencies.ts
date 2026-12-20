@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { serviceContext, type HttpEnv } from '../http/context';
 import { resolvePolicy } from '../domain/policy';
-import { buildDependencyInventory, listVulnerabilities, locatePackage, simulateDependencyRemoval } from '../services/dependency.service';
+import { buildDependencyInventory, listUnusedDependencies, listVulnerabilities, locatePackage, simulateDependencyRemoval } from '../services/dependency.service';
 
 export const dependenciesRoutes = new Hono<HttpEnv>();
 
@@ -25,6 +25,9 @@ dependenciesRoutes.get('/removal', async (c) => {
   }
   return c.json(await simulateDependencyRemoval(serviceContext(c), repo, names));
 });
+
+// Per repo, what it declares and imports nowhere, with what removing all of it would take off its tree.
+dependenciesRoutes.get('/unused', async (c) => c.json(await listUnusedDependencies(serviceContext(c))));
 
 // Known vulnerabilities of the pinned versions, across repos. `enabled` says whether the policy asks for the lookup.
 dependenciesRoutes.get('/vulnerabilities', async (c) => {

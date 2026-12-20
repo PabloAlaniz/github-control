@@ -195,6 +195,47 @@ describe('dependencies with lockfiles', () => {
       expect((await app.request('/api/dependencies/removal?repo=acme/api&package=express', {}, env)).status).toBe(401);
     });
 
+    it('lists per repo what it declares and imports nowhere, with what removing all of it would take off', async () => {
+      // acme/api imports nothing of express nor lodash; vitest is tooling, never imported and no leftover.
+      await storage.signals.upsertSignal('acme/api', 'usage', { items: [['npm', 'chalk', 3, 3, 0]] });
+      // acme/web imports express; it declares react, which its lockfile does not even pin.
+      await storage.signals.upsertSignal('acme/web', 'usage', { items: [['npm', 'express', 9, 12, 1]] });
+      // acme/old is archived: its files were read once, and it no longer counts.
+      await storage.signals.upsertSignal('acme/old', 'usage', { items: [] });
+
+      const { status, body } = await get('/api/dependencies/unused');
+
+      expect(status).toBe(200);
+      expect(body).toEqual({
+        repos_read: 2,
+        repos: [
+          {
+            repo: 'acme/api',
+            packages: [
+              { ecosystem: 'npm', name: 'express', version: '^4.18.0', scope: 'prod', manifest: 'package.json', tree: { brings: 4, exclusive: 2 } },
+              // Declared in two manifests: listed once.
+              { ecosystem: 'npm', name: 'lodash', version: '^4.17.0', scope: 'prod', manifest: 'package.json', tree: { brings: 1, exclusive: 1 } },
+            ],
+            // express, body-parser and lodash: debug and ms stay, vitest requires them. One vulnerability goes with body-parser.
+            together: { tree: 7, removed: 3, vulnerabilities: 1 },
+          },
+          { repo: 'acme/web', packages: [{ ecosystem: 'npm', name: 'react', version: '^19.0.0', scope: 'prod', manifest: 'package.json', tree: null }], together: { tree: 1, removed: 0, vulnerabilities: 0 } },
+        ],
+      });
+    });
+
+    it('lists nothing where no source file was read, and no tree where the lockfiles record none', async () => {
+      expect((await get('/api/dependencies/unused')).body).toEqual({ repos_read: 0, repos: [] });
+
+      await storage.signals.upsertSignal('acme/web', 'usage', { items: [['npm', 'express', 9, 12, 1]] });
+      await storage.signals.upsertSignal('acme/web', 'lockfile', { total: 1, items: [['npm', 'express', '4.18.2']] });
+      expect((await get('/api/dependencies/unused')).body).toEqual({
+        repos_read: 1,
+        repos: [{ repo: 'acme/web', packages: [expect.objectContaining({ name: 'react', tree: null })], together: null }],
+      });
+      expect((await app.request('/api/dependencies/unused', {}, env)).status).toBe(401);
+    });
+
     it('keeps the tree out of the signals of a repo and of the repo list', async () => {
       const detail = (await get('/api/repos/acme/api/signals')).body.signals.lockfile;
       expect(detail.items).toHaveLength(7);

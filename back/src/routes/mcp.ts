@@ -179,6 +179,20 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'list_unused_dependencies',
+    description: 'Per repository, the dependencies it declares and none of its source files imports, leaving out tooling and development-only packages, which are not meant to be imported: the candidates to remove. Each comes with what it brings into the repository\'s dependency tree, and each repository with what removing all of them at once would take off (`together`: packages removed out of the tree, and known vulnerabilities that would go). Imports are read from JavaScript, TypeScript and Python files only, and a package used without an import (from a config file, the command line, a plugin name) is not seen: verify in the repository before removing anything.',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: { repo: { type: 'string', description: 'Only this repository, as owner/name' } },
+    },
+    async run(args, api) {
+      const unused = await ask(api, 'GET', '/api/dependencies/unused');
+      const repos = typeof args.repo === 'string' ? unused.repos.filter((entry: any) => entry.repo.toLowerCase() === args.repo.toLowerCase()) : unused.repos;
+      return { repos_read: unused.repos_read, repos: repos.slice(0, 100) };
+    },
+  },
+  {
     name: 'simulate_dependency_removal',
     description: 'What would leave a repository\'s dependency tree if it stopped depending on one or more packages, all at once: the packages themselves, everything only they bring (what another dependency also requires stays), and the known vulnerabilities that would go with them. Read from the lockfiles as last synced: nothing is changed. Use it to see what removing a dependency is really worth before doing it; list_dependencies says what each dependency brings in each repository (`tree`).',
     readOnly: true,
