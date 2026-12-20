@@ -21347,14 +21347,22 @@
      "runtimes": [
       {
        "name": "node",
-       "version": "22",
-       "source": ".nvmrc",
+       "version": ">=22",
+       "source": "package.json",
        "release": "22",
-       "newest": "22",
-       "open": false,
-       "supports": "22",
-       "eolDate": "2027-04-30",
-       "minEolDate": null
+       "newest": null,
+       "open": true,
+       "supports": "22+",
+       "runs": [
+        "22",
+        "24"
+       ],
+       "runsIn": [
+        ".nvmrc",
+        "Dockerfile"
+       ],
+       "eolDate": "2028-04-30",
+       "minEolDate": "2027-04-30"
       }
      ],
      "provides": [],
@@ -22450,6 +22458,8 @@
        "newest": null,
        "open": true,
        "supports": "1.24+",
+       "runs": [],
+       "runsIn": [],
        "eolDate": null,
        "minEolDate": null
       }
@@ -23037,12 +23047,18 @@
      "runtimes": [
       {
        "name": "node",
-       "version": "20",
-       "source": ".nvmrc",
+       "version": ">=20",
+       "source": "package.json",
        "release": "20",
-       "newest": "20",
-       "open": false,
-       "supports": "20",
+       "newest": null,
+       "open": true,
+       "supports": "20+",
+       "runs": [
+        "20"
+       ],
+       "runsIn": [
+        ".nvmrc"
+       ],
        "eolDate": "2026-04-30",
        "minEolDate": null
       }
@@ -23944,10 +23960,17 @@
        "name": "python",
        "version": "3.9",
        "source": ".python-version",
+       "role": "runs",
        "release": "3.9",
        "newest": "3.9",
        "open": false,
        "supports": "3.9",
+       "runs": [
+        "3.9"
+       ],
+       "runsIn": [
+        ".python-version"
+       ],
        "eolDate": "2025-10-31",
        "minEolDate": null
       }
@@ -25402,10 +25425,17 @@
        "name": "python",
        "version": "3.11",
        "source": ".python-version",
+       "role": "runs",
        "release": "3.11",
        "newest": "3.11",
        "open": false,
        "supports": "3.11",
+       "runs": [
+        "3.11"
+       ],
+       "runsIn": [
+        ".python-version"
+       ],
        "eolDate": "2027-10-31",
        "minEolDate": null
       }
@@ -26614,10 +26644,17 @@
        "name": "node",
        "version": "22",
        "source": ".nvmrc",
+       "role": "runs",
        "release": "22",
        "newest": "22",
        "open": false,
        "supports": "22",
+       "runs": [
+        "22"
+       ],
+       "runsIn": [
+        ".nvmrc"
+       ],
        "eolDate": "2027-04-30",
        "minEolDate": null
       }
@@ -28226,10 +28263,17 @@
        "name": "node",
        "version": "18",
        "source": ".nvmrc",
+       "role": "runs",
        "release": "18",
        "newest": "18",
        "open": false,
        "supports": "18",
+       "runs": [
+        "18"
+       ],
+       "runsIn": [
+        ".nvmrc"
+       ],
        "eolDate": "2025-04-30",
        "minEolDate": null
       }
@@ -30355,10 +30399,17 @@
        "name": "node",
        "version": "16",
        "source": ".nvmrc",
+       "role": "runs",
        "release": "16",
        "newest": "16",
        "open": false,
        "supports": "16",
+       "runs": [
+        "16"
+       ],
+       "runsIn": [
+        ".nvmrc"
+       ],
        "eolDate": "2023-09-11",
        "minEolDate": null
       }
@@ -30803,14 +30854,24 @@
      "runtimes": [
       {
        "name": "python",
-       "version": "3.12",
-       "source": ".python-version",
-       "release": "3.12",
-       "newest": "3.12",
-       "open": false,
-       "supports": "3.12",
-       "eolDate": "2028-10-31",
-       "minEolDate": null
+       "version": ">=3.10",
+       "source": "pyproject.toml",
+       "release": "3.10",
+       "newest": null,
+       "open": true,
+       "supports": "3.10+",
+       "runs": [
+        "3.10",
+        "3.11",
+        "3.12",
+        "3.13"
+       ],
+       "runsIn": [
+        ".python-version",
+        ".github/workflows/ci.yml"
+       ],
+       "eolDate": "2029-10-31",
+       "minEolDate": "2026-10-31"
       }
      ],
      "provides": [],

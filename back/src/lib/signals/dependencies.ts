@@ -1,6 +1,7 @@
 import type { SignalCollector, SignalContext } from './types';
 import { findManifests, parseManifest, pythonModulesAt, type Dependency, type ProvidedPackage, type RuntimeDecl } from './manifests';
 import { dedupeRuntimes } from './runtimes';
+import { findRuntimeFiles, parseRuntimeFile } from './runtime-files';
 
 /**
  * Direct dependencies declared in the repo's manifests (npm, PyPI, Go, Cargo)
@@ -43,6 +44,11 @@ export async function readManifests(ctx: SignalContext) {
       const modules = pythonModulesAt(tree, path);
       if (modules.length > 0) provides.push({ ...parsed.project, modules });
     }
+  }
+  // Where the version that runs is chosen, when the repo says: a Dockerfile, the workflows, `.tool-versions`.
+  for (const path of findRuntimeFiles(tree)) {
+    const text = await ctx.readFile(path);
+    if (text !== null) runtimeDecls.push(...parseRuntimeFile(path, text));
   }
   return { manifests, items, runtimeDecls, provides };
 }

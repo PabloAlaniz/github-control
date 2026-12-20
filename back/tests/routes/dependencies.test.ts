@@ -95,6 +95,26 @@ describe('dependencies', () => {
       ]);
     });
 
+    it('judges the end of life by what a repo runs, when that is known', async () => {
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [], runtimes: [
+        // "node >=20" with Node 26 in the image: nothing to report.
+        { name: 'node', version: '>=20', source: 'package.json', runs: ['26'], runsIn: ['Dockerfile'] },
+        { name: 'python', version: '>=3.9', source: 'pyproject.toml', runs: ['3.9', '3.13'], runsIn: ['.github/workflows/ci.yml'] },
+      ] });
+      // The floor allows anything, and what runs is a release long past its end of life.
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [], runtimes: [
+        { name: 'node', version: '>=18', source: 'package.json', runs: ['18'], runsIn: ['Dockerfile', '.nvmrc'] },
+      ] });
+
+      const inventory = await buildDependencyInventory({ config: env, storage }, new Date('2026-12-20T00:00:00Z'));
+
+      expect(inventory.runtimes.map((r: any) => [r.repo, r.name, r.supports, r.runs, r.runsIn, r.eol, r.min_eol, r.eolDate])).toEqual([
+        ['acme/a', 'node', '20+', ['26'], ['Dockerfile'], false, null, '2029-04-30'],
+        ['acme/a', 'python', '3.9+', ['3.9', '3.13'], ['.github/workflows/ci.yml'], false, true, '2029-10-31'],
+        ['acme/b', 'node', '18+', ['18'], ['Dockerfile', '.nvmrc'], true, null, '2025-04-30'],
+      ]);
+    });
+
     it('returns empty lists when nothing was synced', async () => {
       expect(await (await request('/api/dependencies')).json()).toEqual({
         repos_synced: 0, locked: { repos: 0, packages: 0 }, latest_versions: { enabled: false, repos_checked: 0 }, packages: [], runtimes: [],
@@ -318,6 +338,26 @@ describe('dependencies', () => {
         runtimes: [{ name: 'node', version: '18', release: '18', eolDate: '2025-04-30' }],
       });
       expect(stored.data.items.map((i: any) => i.name)).toEqual(['hono', 'vitest']);
+    });
+
+    it('reads what runs from the Dockerfile and the workflows, next to what the manifest supports', async () => {
+      mockRepoGet.mockResolvedValue({ data: { default_branch: 'main' } });
+      mockGetTree.mockResolvedValue({ data: { tree: [{ path: 'package.json' }, { path: 'Dockerfile' }, { path: '.github/workflows/ci.yml' }, { path: '.github/workflows/gone.yml' }] } });
+      mockGetContent.mockImplementation(async ({ path }: { path: string }) => {
+        if (path === 'package.json') return { data: { content: b64(JSON.stringify({ engines: { node: '>=20' } })) } };
+        if (path === 'Dockerfile') return { data: { content: b64('FROM node:26-alpine\nCMD ["node", "server.js"]\n') } };
+        if (path === '.github/workflows/ci.yml') return { data: { content: b64('jobs:\n  test:\n    strategy:\n      matrix:\n        node: [24, 26]\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: ${{ matrix.node }}\n') } };
+        throw { status: 404 };
+      });
+
+      await request('/api/repos/acme/a/signals/sync?kinds=dependencies', { method: 'POST' });
+
+      const [stored] = await storage.signals.getRepoSignals('acme/a');
+      expect(stored.data.manifests).toEqual(['package.json']);
+      expect(stored.data.runtimes).toEqual([{
+        name: 'node', version: '>=20', source: 'package.json', release: '20', newest: null, open: true, supports: '20+',
+        runs: ['24', '26'], runsIn: ['Dockerfile', '.github/workflows/ci.yml'], eolDate: '2029-04-30', minEolDate: '2028-04-30',
+      }]);
     });
 
     it('stores the Python package a repo publishes with the modules its tree holds', async () => {

@@ -150,7 +150,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'list_dependencies',
-    description: 'Which repositories use each package and at what version, where major versions diverge, how many source files import it (imports.kind says whether the product imports it, only its tests do, it is tooling nobody imports, or nothing does: "none" marks a possible leftover), what it adds to each repository\'s dependency tree (tree.brings, and tree.exclusive: the packages only it brings, which removing it would take off), and runtimes past their end of life.',
+    description: 'Which repositories use each package and at what version, where major versions diverge, how many source files import it (imports.kind says whether the product imports it, only its tests do, it is tooling nobody imports, or nothing does: "none" marks a possible leftover), what it adds to each repository\'s dependency tree (tree.brings, and tree.exclusive: the packages only it brings, which removing it would take off), and the runtimes of each repository: the releases it runs (runs, read from version files, Dockerfiles and workflows), the range its manifest supports, and whether it is past its end of life (eol).',
     readOnly: true,
     inputSchema: {
       type: 'object',

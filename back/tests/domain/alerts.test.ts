@@ -145,6 +145,7 @@ describe('policy rules', () => {
     [{ vulnerabilities_over: 2 }, { vulnerabilities: { total: 5 } }, '5 known vulnerabilities in pinned dependencies'],
     [{ eol_runtime: true }, { dependencies: { runtimes: [{ name: 'node', release: '18', eolDate: '2025-04-30' }, { name: 'python', release: '3.12', eolDate: '2028-10-31' }] } }, 'node 18 past end of life'],
     [{ eol_runtime: true }, { dependencies: { runtimes: [{ name: 'node', release: '18', supports: '18 - 20', eolDate: '2026-04-30' }] } }, 'node 18 - 20 past end of life'],
+    [{ eol_runtime: true }, { dependencies: { runtimes: [{ name: 'node', release: '18', supports: '18+', runs: ['16', '18'], eolDate: '2025-04-30' }] } }, 'node 16, 18 past end of life'],
   ])('%o holds when the signal says so', (when, signals, finding) => {
     const [condition] = run([rule(when)], [repo('api')], { 'acme/api': signals as any });
     expect(condition.detail.finding).toBe(finding);

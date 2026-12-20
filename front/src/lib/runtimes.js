@@ -12,13 +12,21 @@ function compareReleases(a, b) {
     return 0;
 }
 
-/** What a declaration allows, to show: "20", "20+" (a minimum), "18 - 22" (a range). */
-export const supportsOf = (runtime) => runtime.supports ?? runtime.release ?? null;
+/** The releases a repo is known to run, oldest first. Empty when only what it supports is declared. */
+export const runsOf = (runtime) => (Array.isArray(runtime.runs) ? runtime.runs : []);
 
 /**
- * [{ name, repos, eolRepos, releases: [{ release, supports, open, eolDate, eol, minEolDate, minEol, declarations }] }]
- * Runtimes by name, then by what each declaration allows: a release, or a
- * range of them. Oldest first, a release before the ranges that start at it,
+ * What to show for a runtime: the releases the repo runs when that is known
+ * ("22", "18, 20, 22"), otherwise what its declaration allows: "20", "20+"
+ * (a minimum), "18 - 22" (a range).
+ */
+export const supportsOf = (runtime) => (runsOf(runtime).length > 0 ? runsOf(runtime).join(', ') : runtime.supports ?? runtime.release ?? null);
+
+/**
+ * [{ name, repos, eolRepos, releases: [{ release, supports, ran, open, eolDate, eol, minEolDate, minEol, declarations }] }]
+ * Runtimes by name, then by what each repo runs or, when that is not known
+ * (`ran` false), by what its declaration allows: a release, or a range of
+ * them. Oldest first, a release before the ranges that start at it,
  * declarations by repo.
  */
 export function groupRuntimes(runtimes) {
@@ -26,8 +34,9 @@ export function groupRuntimes(runtimes) {
     for (const runtime of runtimes) {
         const releases = byName.get(runtime.name) ?? new Map();
         const key = supportsOf(runtime);
+        const ran = runsOf(runtime).length > 0;
         const group = releases.get(key) ?? {
-            release: runtime.release ?? null, supports: key, open: runtime.open === true,
+            release: (ran ? runsOf(runtime)[0] : runtime.release) ?? null, supports: key, ran, open: !ran && runtime.open === true,
             eolDate: runtime.eolDate ?? null, eol: runtime.eol ?? null,
             minEolDate: runtime.minEolDate ?? null, minEol: runtime.min_eol ?? null,
             declarations: [],

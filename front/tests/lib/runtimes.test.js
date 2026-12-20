@@ -45,6 +45,25 @@ describe('runtimes', () => {
         expect(node.eolRepos).toBe(1);
     });
 
+    it('groups a repo by what it runs when that is known, whatever its declaration allows', () => {
+        const [node] = groupRuntimes([
+            // The same floor, three different stories.
+            runtime('me/a', 'node', '20', { supports: '20+', open: true, runs: ['26'], eolDate: '2029-04-30', eol: false }),
+            runtime('me/b', 'node', '20', { supports: '20+', open: true, runs: [] }),
+            runtime('me/c', 'node', '18', { supports: '18+', open: true, runs: ['18'], eolDate: '2025-04-30', eol: true }),
+            runtime('me/d', 'node', '18', { supports: '18+', open: true, runs: ['18', '20', '22'], eolDate: '2027-04-30', eol: false, minEolDate: '2025-04-30', min_eol: true }),
+            runtime('me/e', 'node', '26', { supports: '26', runs: ['26'], eolDate: '2029-04-30', eol: false }),
+        ]);
+
+        expect(node.releases.map(r => [r.supports, r.ran, r.open, r.release, r.eol, r.minEol, r.declarations.map(d => d.repo)])).toEqual([
+            ['18', true, false, '18', true, null, ['me/c']],
+            ['18, 20, 22', true, false, '18', false, true, ['me/d']],
+            ['20+', false, true, '20', null, null, ['me/b']],
+            ['26', true, false, '26', false, null, ['me/a', 'me/e']],
+        ]);
+        expect(node.eolRepos).toBe(1);
+    });
+
     it('returns nothing for no runtimes', () => {
         expect(groupRuntimes([])).toEqual([]);
     });

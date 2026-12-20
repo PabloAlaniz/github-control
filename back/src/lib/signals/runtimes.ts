@@ -18,7 +18,7 @@ const EOL_DATES: Record<string, Record<string, string>> = {
 };
 
 /** Node's long-term-support lines by codename, as `.nvmrc` may name them: `lts/iron`. */
-const NODE_LTS: Record<string, number> = {
+export const NODE_LTS: Record<string, number> = {
   argon: 4, boron: 6, carbon: 8, dubnium: 10, erbium: 12, fermium: 14, gallium: 16, hydrogen: 18, iron: 20, jod: 22, krypton: 24, lithium: 26,
 };
 
@@ -40,12 +40,25 @@ export interface RuntimeStatus extends RuntimeDecl {
   /** What it allows, to show: "20", "20+", "18 - 22". null if it could not be read. */
   supports: string | null;
   /**
-   * The day (YYYY-MM-DD) the last of the releases the declaration allows
-   * reaches its end of life: past it, nothing the repo may run is supported.
-   * null when unknown, and when there is no upper limit.
+   * The releases the repo is known to run, oldest first: the ones `.nvmrc`,
+   * a Dockerfile or a workflow choose. Empty when only what the project
+   * supports is declared.
+   */
+  runs: string[];
+  /** The files those were read from. */
+  runsIn: string[];
+  /**
+   * The day (YYYY-MM-DD) the repo is left with no supported release: the end
+   * of life of the newest release it runs, or, when what runs is not known,
+   * of the last release the declaration allows. null when unknown, and when
+   * the declaration is all there is and it sets no upper limit.
    */
   eolDate: string | null;
-  /** For a range: end of life of its oldest release, the one it still claims to support. null otherwise, or when unknown. */
+  /**
+   * End of life of the oldest release when there are several: one of the
+   * releases it runs, or the one a range still claims to support. null
+   * otherwise, or when unknown.
+   */
   minEolDate: string | null;
 }
 
@@ -146,50 +159,88 @@ export function runtimeRelease(name: RuntimeDecl['name'], version: string): stri
   return runtimeStatus({ name, version, source: '' }).release;
 }
 
-export function runtimeStatus(decl: RuntimeDecl): RuntimeStatus {
+/** "3.9" before "3.10". */
+const byRelease = (a: string, b: string) => {
+  const left = a.split('.').map(Number);
+  const right = b.split('.').map(Number);
+  return left[0] - right[0] || (left[1] ?? 0) - (right[1] ?? 0);
+};
+
+/**
+ * What a declaration says, and when the repo runs out of supported releases.
+ * `ran` are the releases it is known to run and where that was read: with
+ * them the end of life is that of what runs, whatever the declaration allows.
+ */
+export function runtimeStatus(decl: RuntimeDecl, ran: { runs?: unknown; runsIn?: unknown } = {}): RuntimeStatus {
+  const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : []);
+  const runs = [...new Set(strings(ran.runs).filter((release) => /^\d+(\.\d+)?$/.test(release)))].sort(byRelease);
+  const runsIn = [...new Set(strings(ran.runsIn))];
+  const eolOf = (version: string | null) => (version && EOL_DATES[decl.name]?.[version]) || null;
+
   const read = spanOf(decl.name, String(decl.version ?? ''));
   // A range with no lower limit ("<21") says only where it stops.
   const min = read ? read.span.min ?? read.span.max : null;
   const max = read?.span.max ?? null;
-  if (!read || min === null) return { ...decl, release: null, newest: null, open: false, supports: null, eolDate: null, minEolDate: null };
+  const release = read && min !== null ? read.format(min) : null;
+  const newest = read && max !== null && release !== null ? read.format(max) : null;
 
-  const release = read.format(min);
-  const newest = max === null ? null : read.format(max);
-  const eolOf = (version: string | null) => (version && EOL_DATES[decl.name]?.[version]) || null;
-  // The last day any release of the range is supported: Node's odd releases end before the even one they follow.
-  let eolDate = eolOf(newest);
-  for (let between = min; eolDate && max !== null && between < max; between++) {
-    const date = eolOf(read.format(between));
-    if (date && date > eolDate) eolDate = date;
+  let eolDate: string | null;
+  let minEolDate: string | null;
+  if (runs.length > 0) {
+    // Past it only when every release that runs is: one whose date is not known leaves it open.
+    const dates = runs.map(eolOf);
+    eolDate = dates.every((date) => date !== null) ? dates.reduce((last, date) => (date! > last! ? date : last)) : null;
+    minEolDate = runs.length > 1 ? eolOf(runs[0]) : null;
+  } else {
+    // The last day any release of the range is supported: Node's odd releases end before the even one they follow.
+    eolDate = eolOf(newest);
+    for (let between = min ?? 0; read && eolDate && max !== null && between < max; between++) {
+      const date = eolOf(read.format(between));
+      if (date && date > eolDate) eolDate = date;
+    }
+    minEolDate = newest === release ? null : eolOf(release);
   }
   return {
     ...decl,
     release,
     newest,
-    open: newest === null,
-    supports: newest === null ? `${release}+` : newest === release ? release : `${release} - ${newest}`,
+    open: release !== null && newest === null,
+    supports: release === null ? null : newest === null ? `${release}+` : newest === release ? release : `${release} - ${newest}`,
+    runs,
+    runsIn,
     eolDate,
-    minEolDate: newest === release ? null : eolOf(release),
+    minEolDate,
   };
 }
 
-/** Whether a declaration names the one release that runs, rather than a range of supported ones. */
-const isExact = (decl: RuntimeDecl) => {
+/** The release a declaration of what runs names, or null when it names none (`lts/*`, `latest`, a range). */
+function releaseThatRuns(decl: RuntimeDecl): string | null {
   const status = runtimeStatus(decl);
-  return status.newest !== null && status.newest === status.release;
-};
+  // Go's version is always read as a minimum: where the toolchain is chosen, it is the one in use.
+  return decl.name === 'go' || status.newest === status.release ? status.release : null;
+}
+
+/** A workflow holds for the whole repo, wherever it sits in the tree. */
+const repoWide = (source: string) => source.startsWith('.github/');
 
 /**
- * One entry per runtime: the shallowest declaration (the root one) wins, and
- * at the same depth the one that names a release (`.nvmrc`) over a range of
- * supported ones (`engines`).
+ * One entry per runtime. What the project supports is the shallowest
+ * declaration of a manifest (the root one). What runs is everything the
+ * workflows set up, plus the shallowest of the files that choose a version
+ * (`.nvmrc`, a Dockerfile): a nested one belongs to a part of the repo.
  */
 export function dedupeRuntimes(decls: RuntimeDecl[]): RuntimeStatus[] {
-  const byName = new Map<string, RuntimeDecl>();
   const depth = (d: RuntimeDecl) => d.source.split('/').length;
-  for (const decl of decls) {
-    const current = byName.get(decl.name);
-    if (!current || depth(decl) < depth(current) || (depth(decl) === depth(current) && isExact(decl) && !isExact(current))) byName.set(decl.name, decl);
-  }
-  return [...byName.values()].map(runtimeStatus);
+  return [...new Set(decls.map((decl) => decl.name))].map((name) => {
+    const own = decls.filter((decl) => decl.name === name);
+    const declared = own.filter((decl) => decl.role !== 'runs').sort((a, b) => depth(a) - depth(b))[0];
+
+    const ran = own.filter((decl) => decl.role === 'runs').map((decl) => ({ decl, release: releaseThatRuns(decl) })).filter((entry) => entry.release !== null);
+    const local = ran.filter(({ decl }) => !repoWide(decl.source));
+    const top = Math.min(...local.map(({ decl }) => depth(decl)));
+    const kept = [...local.filter(({ decl }) => depth(decl) === top), ...ran.filter(({ decl }) => repoWide(decl.source))];
+
+    const primary = declared ?? kept[0]?.decl ?? own[0];
+    return runtimeStatus(primary, { runs: kept.map((entry) => entry.release), runsIn: kept.map((entry) => entry.decl.source) });
+  });
 }

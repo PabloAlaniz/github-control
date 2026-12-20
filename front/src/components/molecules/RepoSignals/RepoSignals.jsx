@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle, XCircle, MinusCircle, HelpCircle, RefreshCw } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { signalChips, signalsCheckedAt, daysSince, formatDuration } from '../../../lib/signals';
+import { runsOf } from '../../../lib/runtimes';
 
 const TONES = {
     ok: 'bg-green-50 text-green-700 border-green-200',
@@ -478,7 +479,9 @@ function DependenciesCard({ data }) {
                     const eol = rt.eolDate && rt.eolDate <= today;
                     return (
                         <li key={rt.name} className="flex justify-between gap-4 pt-1 border-t border-gray-100">
-                            <span>{rt.name} <span className="font-mono">{rt.version}</span></span>
+                            {runsOf(rt).length > 0
+                                ? <span title={`Runs ${runsOf(rt).join(', ')} (${(rt.runsIn || []).join(', ')})${rt.role === 'runs' ? '' : `; ${rt.source} allows ${rt.version}`}`}>{rt.name} <span className="font-mono">{runsOf(rt).join(', ')}</span></span>
+                                : <span>{rt.name} <span className="font-mono">{rt.version}</span></span>}
                             <span className={eol ? 'text-red-600 font-medium' : 'text-gray-500'} title={rt.open ? 'A minimum version: which release runs is not known from it' : undefined}>
                                 {rt.eolDate ? `${eol ? 'EOL' : 'until'} ${rt.eolDate}` : rt.open ? 'no upper limit' : 'EOL unknown'}
                             </span>

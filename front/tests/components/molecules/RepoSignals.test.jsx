@@ -82,6 +82,18 @@ describe('RepoSignals', () => {
         expect(screen.getByText('no upper limit')).toBeInTheDocument();
     });
 
+    it('shows the release a repo runs in place of the range it declares', () => {
+        render(<RepoSignals repo={{ signals: { dependencies: {
+            total: 1, ecosystems: { npm: 1 }, checked_at: 'x',
+            runtimes: [{ name: 'node', version: '>=20', source: 'package.json', open: true, runs: ['26'], runsIn: ['Dockerfile'], eolDate: '2999-01-01' }],
+        } } }} />);
+
+        expect(screen.getByText('26')).toBeInTheDocument();
+        expect(screen.getByTitle('Runs 26 (Dockerfile); package.json allows >=20')).toBeInTheDocument();
+        expect(screen.getByText('until 2999-01-01')).toBeInTheDocument();
+        expect(screen.queryByText('no upper limit')).not.toBeInTheDocument();
+    });
+
     it('says so when a repo has no supported manifests', () => {
         render(<RepoSignals repo={{ signals: { dependencies: { total: 0, ecosystems: {}, runtimes: [] } } }} />);
         expect(screen.getByText('No supported manifests found')).toBeInTheDocument();

@@ -138,14 +138,14 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
     runtimes: synced.flatMap((record) =>
       ((record.data.runtimes ?? []) as Record<string, any>[]).map((runtime) => {
         // Worked out again here, so a change in how declarations are read shows without a new sync.
-        const status = runtimeStatus({ name: runtime.name, version: String(runtime.version ?? ''), source: String(runtime.source ?? '') });
+        const status = runtimeStatus({ name: runtime.name, version: String(runtime.version ?? ''), source: String(runtime.source ?? '') }, runtime);
         return {
           repo: record.full_name,
           ...runtime,
           ...status,
-          /** Past the end of life of the newest release the declaration allows. Null when that is not known, or it sets no upper limit. */
+          /** Past the end of life of the newest release it runs or, when that is not known, of the newest the declaration allows. Null when not known, or the declaration is all there is and sets no upper limit. */
           eol: status.eolDate ? status.eolDate <= today : null,
-          /** A range whose oldest release is past its end of life: still supported on paper, and maybe still run. */
+          /** The oldest of several releases is past its end of life: one it also runs, or one a range still allows. */
           min_eol: status.minEolDate ? status.minEolDate <= today : null,
         };
       })),

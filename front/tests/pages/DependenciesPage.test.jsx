@@ -358,6 +358,37 @@ describe('DependenciesPage', () => {
         expect(within(screen.getByText('EOL runtimes').closest('div')).getByText('1')).toBeInTheDocument();
     });
 
+    it('shows what a repo runs in place of the range it declares, with where each was read', async () => {
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            runtimes: [
+                { repo: 'me/a', name: 'node', version: '>=20', source: 'package.json', release: '20', supports: '20+', open: true, runs: ['26'], runsIn: ['Dockerfile', '.github/workflows/ci.yml'], eolDate: '2029-04-30', eol: false, minEolDate: null, min_eol: null },
+                { repo: 'me/b', name: 'node', version: '>=18', source: 'package.json', release: '18', supports: '18+', open: true, runs: ['18', '22'], runsIn: ['.github/workflows/ci.yml'], eolDate: '2027-04-30', eol: false, minEolDate: '2025-04-30', min_eol: true },
+                { repo: 'me/c', name: 'node', version: '18', source: '.nvmrc', role: 'runs', release: '18', supports: '18', open: false, runs: ['18'], runsIn: ['.nvmrc'], eolDate: '2025-04-30', eol: true, minEolDate: null, min_eol: null },
+            ],
+        }));
+        render(<DependenciesPage />);
+        const table = within(await screen.findByRole('table', { name: 'Runtimes' }));
+
+        // "node >=20" running 26 is a supported release, not a floor with nothing known.
+        const current = table.getByRole('button', { name: '26' });
+        expect(current.closest('tr')).toHaveTextContent('Supported until 2029-04-30');
+        expect(table.queryByText('no upper limit')).not.toBeInTheDocument();
+        expect(table.getByRole('button', { name: '18, 22' }).closest('tr')).toHaveTextContent('also runs 18, EOL since 2025-04-30');
+        expect(table.getByRole('button', { name: '18' }).closest('tr')).toHaveTextContent('EOL since 2025-04-30');
+
+        fireEvent.click(current);
+        const detail = table.getByText('me/a').closest('li');
+        expect(detail).toHaveTextContent('runs 26');
+        expect(detail).toHaveTextContent('Dockerfile, .github/workflows/ci.yml');
+        expect(detail).toHaveTextContent('supports >=20 package.json');
+
+        // A version file is what runs and all there is: nothing more to say it supports.
+        fireEvent.click(table.getByRole('button', { name: '18' }));
+        expect(table.getByText('me/c').closest('li')).toHaveTextContent('runs 18');
+        expect(table.getByText('me/c').closest('li')).not.toHaveTextContent('supports');
+    });
+
     describe('what a dependency brings along', () => {
         const [react, vitest, fastapi] = payload.packages;
         const withTrees = {

@@ -18,6 +18,12 @@ export interface RuntimeDecl {
   name: 'node' | 'python' | 'go';
   version: string;
   source: string;
+  /**
+   * 'runs' when it is read where the version in use is chosen (`.nvmrc`, a
+   * Dockerfile, a workflow). Absent for what a manifest says the project
+   * supports (`engines`, `requires-python`), which may be a range.
+   */
+  role?: 'runs';
 }
 
 export interface ManifestResult {
@@ -55,9 +61,14 @@ function parsePackageJson(text: string, manifest: string): ManifestResult {
     }
   }
   const node = pkg?.engines?.node;
+  // Volta pins the version the project is worked on with.
+  const volta = pkg?.volta?.node;
   return {
     dependencies,
-    runtimes: typeof node === 'string' ? [{ name: 'node', version: node, source: manifest }] : [],
+    runtimes: [
+      ...(typeof node === 'string' ? [{ name: 'node' as const, version: node, source: manifest }] : []),
+      ...(typeof volta === 'string' ? [{ name: 'node' as const, version: volta, source: manifest, role: 'runs' as const }] : []),
+    ],
   };
 }
 
@@ -259,6 +270,9 @@ function parseGoMod(text: string, manifest: string): ManifestResult {
     const line = raw.trim();
     const goVersion = /^go\s+(\d+\.\d+(?:\.\d+)?)/.exec(line);
     if (goVersion) { runtimes.push({ name: 'go', version: goVersion[1], source: manifest }); continue; }
+    // `go` is the minimum version of the language; `toolchain` is the one that builds.
+    const toolchain = /^toolchain\s+go(\d+\.\d+(?:\.\d+)?)/.exec(line);
+    if (toolchain) { runtimes.push({ name: 'go', version: toolchain[1], source: manifest, role: 'runs' }); continue; }
     if (/^require\s*\($/.test(line)) { inRequire = true; continue; }
     if (inRequire && line === ')') { inRequire = false; continue; }
     const single = /^require\s+(\S+)\s+(\S+)/.exec(line);
@@ -361,7 +375,7 @@ function parseMsbuild(text: string, manifest: string): ManifestResult {
 function parseVersionFile(name: RuntimeDecl['name']) {
   return (text: string, manifest: string): ManifestResult => {
     const version = text.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#')) ?? '';
-    return { dependencies: [], runtimes: version ? [{ name, version, source: manifest }] : [] };
+    return { dependencies: [], runtimes: version ? [{ name, version, source: manifest, role: 'runs' }] : [] };
   };
 }
 

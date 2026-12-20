@@ -13,7 +13,7 @@ import { SearchInput } from '../components/molecules/SearchInput';
 import { ErrorState } from '../components/molecules/ErrorState';
 import { apiFetch } from '../lib/api';
 import { fuzzyFilter } from '../lib/fuzzy';
-import { groupRuntimes } from '../lib/runtimes';
+import { groupRuntimes, runsOf } from '../lib/runtimes';
 import { cn } from '../lib/utils';
 
 const MAX_ROWS = 200;
@@ -44,7 +44,7 @@ function RuntimeReleaseRow({ group, open, onToggle }) {
                     <button type="button" className="flex items-center gap-2 rounded text-left text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" aria-expanded={open}>
                         {open ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
                         {group.supports
-                            ? <span className="font-mono text-xs" title={group.open ? `${group.release} or newer: a minimum, not what runs` : group.supports !== group.release ? 'A range of supported releases, not what runs' : undefined}>{group.supports}</span>
+                            ? <span className="font-mono text-xs" title={group.ran ? 'What these repos run: read from a version file, a Dockerfile or a workflow' : group.open ? `${group.release} or newer: a minimum, not what runs` : group.supports !== group.release ? 'A range of supported releases, not what runs' : undefined}>{group.supports}</span>
                             : <span className="text-gray-600">Version not read</span>}
                     </button>
                 </td>
@@ -62,8 +62,10 @@ function RuntimeReleaseRow({ group, open, onToggle }) {
                             ? <span className="text-gray-500" title="The declaration is a minimum: which release runs is not known from it">no upper limit</span>
                             : <span className="text-gray-500">unknown</span>}
                         {group.minEol && !group.eol && (
-                            <span className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700" title={`Still allowed, though ${group.release} reached its end of life. Whether a repo runs it is not known from the declaration.`}>
-                                allows {group.release}, EOL since {group.minEolDate}
+                            <span className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700" title={group.ran
+                                ? `${group.release} reached its end of life and still runs somewhere, next to a newer release.`
+                                : `Still allowed, though ${group.release} reached its end of life. Whether a repo runs it is not known from the declaration.`}>
+                                {group.ran ? 'also runs' : 'allows'} {group.release}, EOL since {group.minEolDate}
                             </span>
                         )}
                     </span>
@@ -76,8 +78,20 @@ function RuntimeReleaseRow({ group, open, onToggle }) {
                             {group.declarations.map(rt => (
                                 <li key={rt.repo} className="flex flex-wrap items-baseline gap-x-3 text-xs">
                                     <span className="inline-flex items-center gap-1 self-center text-gray-900">{rt.repo}<RepoLink fullName={rt.repo} /></span>
-                                    <span className="font-mono text-gray-700">{rt.version}</span>
-                                    {rt.source && <span className="font-mono text-gray-500">{rt.source}</span>}
+                                    {runsOf(rt).length > 0 ? (
+                                        <>
+                                            <span className="text-gray-600">runs <span className="font-mono text-gray-700">{runsOf(rt).join(', ')}</span></span>
+                                            <span className="font-mono text-gray-500">{(rt.runsIn || []).join(', ')}</span>
+                                            {rt.role !== 'runs' && (
+                                                <span className="text-gray-600">supports <span className="font-mono text-gray-700">{rt.version}</span> <span className="font-mono text-gray-500">{rt.source}</span></span>
+                                            )}
+                                        </>
+                                    ) : (
+                                        <>
+                                            <span className="font-mono text-gray-700">{rt.version}</span>
+                                            {rt.source && <span className="font-mono text-gray-500">{rt.source}</span>}
+                                        </>
+                                    )}
                                 </li>
                             ))}
                         </ul>
@@ -88,7 +102,7 @@ function RuntimeReleaseRow({ group, open, onToggle }) {
     );
 }
 
-/** Runtimes by name and release, each release opening to the repos that declare it. */
+/** Runtimes by name and release, each release opening to the repos that run or declare it. */
 function RuntimeTable({ runtimes }) {
     const groups = useMemo(() => groupRuntimes(runtimes), [runtimes]);
     const [open, setOpen] = useState(new Set());
@@ -104,7 +118,7 @@ function RuntimeTable({ runtimes }) {
         <Card className="overflow-hidden">
             <div className="px-4 py-3 border-b border-gray-100">
                 <h3 className="text-sm font-semibold text-gray-900">Runtimes</h3>
-                <Text variant="muted" className="text-xs">Declared in .nvmrc, package.json engines, .python-version, pyproject.toml or go.mod</Text>
+                <Text variant="muted" className="text-xs">What each repo runs where it says so (a version file, a Dockerfile, its workflows); otherwise what package.json engines, pyproject.toml or go.mod allow</Text>
             </div>
             <table className="w-full text-sm" aria-label="Runtimes">
                 <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">

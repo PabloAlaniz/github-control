@@ -85,7 +85,7 @@ A rule watches exactly one condition:
 | `settings_drift_over: N` | more than N settings differ from the baseline |
 | `scorecard_below: N` | the OpenSSF Scorecard is under N (0 to 10) |
 | `vulnerabilities_over: N` | more than N known vulnerabilities in the pinned dependencies (needs `known_vulnerabilities`) |
-| `eol_runtime: true` | the repo declares a runtime past its end of life: a release, or a range whose every release is (a minimum such as `>=20` sets no upper limit, and does not count) |
+| `eol_runtime: true` | every release of a runtime the repo runs is past its end of life, as read from version files, Dockerfiles and workflows; when the repo does not say what runs, the release it declares is, or every release of the range (a minimum such as `>=20` sets no upper limit, and does not count) |
 | `change_failure_rate_over: N` | more than N % of the changes of the last 30 days were reverts or hotfixes |
 | `lead_time_over_hours: N` | pull requests merged in the last 30 days took more than N hours, median, from opening to merge |
 

@@ -25,6 +25,7 @@ import type { LockedPackage } from '../src/lib/signals/lockfiles';
 import { buildGraph, directImpacts } from '../src/lib/signals/lockgraph';
 import { parseManifest, type Dependency, type RuntimeDecl } from '../src/lib/signals/manifests';
 import { dedupeRuntimes } from '../src/lib/signals/runtimes';
+import { findRuntimeFiles, parseRuntimeFile } from '../src/lib/signals/runtime-files';
 import { summarizeAlerts, type SecurityAlert } from '../src/lib/signals/security';
 import { analyzeStandards } from '../src/lib/signals/standards';
 
@@ -62,6 +63,8 @@ const MANIFESTS: Record<string, Record<string, string>> = {
       devDependencies: { typescript: '^5.8.3', vitest: '^3.2.0', eslint: '^9.28.0', tailwindcss: '^4.1.8' },
     }),
     '.nvmrc': '22\n',
+    // The manifest sets a floor; the image is what production runs.
+    Dockerfile: 'FROM node:24-alpine AS build\nWORKDIR /app\nCOPY . .\nRUN npm ci && npm run build\n\nFROM node:24-alpine\nCOPY --from=build /app/.next ./.next\nCMD ["node", "server.js"]\n',
   },
   'design-system': {
     'package.json': JSON.stringify({
@@ -100,6 +103,8 @@ const MANIFESTS: Record<string, Record<string, string>> = {
   'sdk-python': {
     'pyproject.toml': '[project]\nname = "acme-sdk"\nrequires-python = ">=3.10"\ndependencies = [\n  "httpx>=0.28",\n  "pydantic>=2.11",\n]\n',
     '.python-version': '3.12\n',
+    // A library is tested on every release it supports.
+    '.github/workflows/ci.yml': 'name: CI\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        python: ["3.10", "3.11", "3.12", "3.13"]\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: ${{ matrix.python }}\n      - run: pytest\n',
   },
   'checkout-api': {
     'go.mod': 'module github.com/acme/checkout-api\n\ngo 1.24\n\nrequire (\n\tgithub.com/go-chi/chi/v5 v5.2.1\n\tgithub.com/jackc/pgx/v5 v5.7.5\n\tgo.uber.org/zap v1.27.0\n)\n',
@@ -324,14 +329,16 @@ function dependencies(name: string) {
   const files = MANIFESTS[name] ?? {};
   const items: Dependency[] = [];
   const runtimes: RuntimeDecl[] = [];
+  const says = new Set(findRuntimeFiles(Object.keys(files)));
   for (const [path, text] of Object.entries(files)) {
+    if (says.has(path)) { runtimes.push(...parseRuntimeFile(path, text)); continue; }
     const parsed = parseManifest(path, text);
     items.push(...parsed.dependencies);
     runtimes.push(...parsed.runtimes);
   }
   const ecosystems: Record<string, number> = {};
   for (const item of items) ecosystems[item.ecosystem] = (ecosystems[item.ecosystem] ?? 0) + 1;
-  return { manifests: Object.keys(files), total: items.length, ecosystems, runtimes: dedupeRuntimes(runtimes), provides: [], items };
+  return { manifests: Object.keys(files).filter((path) => !says.has(path)), total: items.length, ecosystems, runtimes: dedupeRuntimes(runtimes), provides: [], items };
 }
 
 function security(repo: Row) {

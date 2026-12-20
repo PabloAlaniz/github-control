@@ -55,6 +55,17 @@ describe('parseManifest', () => {
     expect(result.runtimes).toEqual([{ name: 'node', version: '>=20', source: 'web/package.json' }]);
   });
 
+  it('reads the version volta pins as the one that runs, and the toolchain of go.mod', () => {
+    expect(parseManifest('package.json', JSON.stringify({ engines: { node: '>=18' }, volta: { node: '22.4.1', npm: '10.8.0' } })).runtimes).toEqual([
+      { name: 'node', version: '>=18', source: 'package.json' },
+      { name: 'node', version: '22.4.1', source: 'package.json', role: 'runs' },
+    ]);
+    expect(parseManifest('go.mod', 'module x\n\ngo 1.21\n\ntoolchain go1.23.4\n').runtimes).toEqual([
+      { name: 'go', version: '1.21', source: 'go.mod' },
+      { name: 'go', version: '1.23.4', source: 'go.mod', role: 'runs' },
+    ]);
+  });
+
   it('tolerates invalid or minimal package.json', () => {
     expect(parseManifest('package.json', '{nope')).toEqual({ dependencies: [], runtimes: [] });
     expect(parseManifest('package.json', '{}')).toEqual({ dependencies: [], runtimes: [] });
@@ -274,7 +285,7 @@ cc = "1"
   });
 
   it('parses runtime version files', () => {
-    expect(parseManifest('.nvmrc', 'v20.11.0\n').runtimes).toEqual([{ name: 'node', version: 'v20.11.0', source: '.nvmrc' }]);
+    expect(parseManifest('.nvmrc', 'v20.11.0\n').runtimes).toEqual([{ name: 'node', version: 'v20.11.0', source: '.nvmrc', role: 'runs' }]);
     expect(parseManifest('.node-version', '# pin\n22\n').runtimes[0].version).toBe('22');
     expect(parseManifest('.python-version', '3.12.2').runtimes[0]).toMatchObject({ name: 'python', version: '3.12.2' });
     expect(parseManifest('.nvmrc', '\n').runtimes).toEqual([]);
@@ -439,14 +450,65 @@ describe('runtimes', () => {
     expect(result.map(r => `${r.name}:${r.version}`)).toEqual(['node:22', 'python:3.12']);
   });
 
-  it('prefers, at the same depth, the file that names what runs over the one that says what is supported', () => {
-    const result = dedupeRuntimes([
+  it('keeps what a manifest supports apart from what the repo runs', () => {
+    const [node, python, go] = dedupeRuntimes([
       { name: 'node', version: '>=20', source: 'package.json' },
-      { name: 'node', version: '24', source: '.nvmrc' },
-      { name: 'python', version: '3.12', source: '.python-version' },
+      { name: 'node', version: '26', source: '.nvmrc', role: 'runs' },
+      { name: 'python', version: '3.12', source: '.python-version', role: 'runs' },
       { name: 'python', version: '>=3.9', source: 'pyproject.toml' },
       { name: 'go', version: '1.22', source: 'go.mod' },
+      { name: 'go', version: '1.24.1', source: 'go.mod', role: 'runs' },
     ]);
-    expect(result.map(r => `${r.name}:${r.version}:${r.source}`)).toEqual(['node:24:.nvmrc', 'python:3.12:.python-version', 'go:1.22:go.mod']);
+    // "node >=20" is a floor: what runs is 26, and that is what the end of life is judged by.
+    expect(node).toMatchObject({ version: '>=20', source: 'package.json', supports: '20+', open: true, runs: ['26'], runsIn: ['.nvmrc'], eolDate: '2029-04-30', minEolDate: null });
+    expect(python).toMatchObject({ version: '>=3.9', supports: '3.9+', runs: ['3.12'], runsIn: ['.python-version'], eolDate: '2028-10-31' });
+    expect(go).toMatchObject({ version: '1.22', supports: '1.22+', runs: ['1.24'], eolDate: null });
+  });
+
+  it('finds a repo that runs a release past its end of life, whatever its manifest allows', () => {
+    const [node] = dedupeRuntimes([
+      { name: 'node', version: '>=18', source: 'package.json' },
+      { name: 'node', version: '18.20.4', source: 'Dockerfile', role: 'runs' },
+    ]);
+    expect(node).toMatchObject({ supports: '18+', runs: ['18'], runsIn: ['Dockerfile'], eolDate: '2025-04-30' });
+  });
+
+  it('takes every release that runs: the repo is past its end of life when all of them are', () => {
+    const matrix = (versions: string[]) => dedupeRuntimes([
+      { name: 'node', version: '>=18', source: 'package.json' },
+      ...versions.map((version) => ({ name: 'node' as const, version, source: '.github/workflows/ci.yml', role: 'runs' as const })),
+    ])[0];
+    expect(matrix(['22.x', '18', '20', '20.11'])).toMatchObject({ runs: ['18', '20', '22'], runsIn: ['.github/workflows/ci.yml'], eolDate: '2027-04-30', minEolDate: '2025-04-30' });
+    expect(matrix(['16', '18'])).toMatchObject({ runs: ['16', '18'], eolDate: '2025-04-30', minEolDate: '2023-09-11' });
+    // A release the table does not know leaves the date open.
+    expect(matrix(['18', '99'])).toMatchObject({ runs: ['18', '99'], eolDate: null, minEolDate: '2025-04-30' });
+    // "lts/*", "latest" and a range name no release.
+    expect(matrix(['lts/*', 'latest', '>=20'])).toMatchObject({ runs: [], runsIn: [], supports: '18+', eolDate: null });
+  });
+
+  it('with no manifest, shows what runs as the declaration', () => {
+    const [node] = dedupeRuntimes([
+      { name: 'node', version: '20', source: '.github/workflows/ci.yml', role: 'runs' },
+      { name: 'node', version: '22', source: '.github/workflows/ci.yml', role: 'runs' },
+      { name: 'node', version: '22-alpine', source: 'Dockerfile', role: 'runs' },
+    ]);
+    expect(node).toMatchObject({ version: '22-alpine', source: 'Dockerfile', supports: '22', runs: ['20', '22'], runsIn: ['Dockerfile', '.github/workflows/ci.yml'], eolDate: '2027-04-30' });
+    // A version file that names none is still shown, as not read.
+    expect(dedupeRuntimes([{ name: 'node', version: 'lts/*', source: '.nvmrc', role: 'runs' }])[0]).toMatchObject({ version: 'lts/*', release: null, runs: [] });
+  });
+
+  it('leaves a version file of a part of the repo to that part, and takes the workflows for the whole of it', () => {
+    const [node] = dedupeRuntimes([
+      { name: 'node', version: '22', source: '.nvmrc', role: 'runs' },
+      { name: 'node', version: '14', source: 'services/legacy/Dockerfile', role: 'runs' },
+      { name: 'node', version: '24', source: '.github/workflows/ci.yml', role: 'runs' },
+    ]);
+    expect(node).toMatchObject({ runs: ['22', '24'], runsIn: ['.nvmrc', '.github/workflows/ci.yml'] });
+  });
+
+  it('judges a declaration alone as before, and ignores what is not a release in what runs', () => {
+    expect(runtimeStatus({ name: 'node', version: '18', source: '.nvmrc' })).toMatchObject({ runs: [], runsIn: [], eolDate: '2025-04-30' });
+    expect(runtimeStatus({ name: 'node', version: '>=18', source: 'package.json' }, { runs: ['24', 24, 'x', '24'], runsIn: 'Dockerfile' })).toMatchObject({ runs: ['24'], runsIn: [], eolDate: '2028-04-30' });
+    expect(runtimeStatus({ name: 'python', version: '>=3.9', source: 'x' }, { runs: ['3.10', '3.9'] })).toMatchObject({ runs: ['3.9', '3.10'], eolDate: '2026-10-31', minEolDate: '2025-10-31' });
   });
 });

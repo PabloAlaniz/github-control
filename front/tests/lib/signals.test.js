@@ -59,6 +59,12 @@ describe('signals lib', () => {
             expect(signalChips(range({ supports: '18+', open: true, eolDate: null, minEolDate: '2020-01-01' }))).toEqual([]);
         });
 
+        it('names what the repo runs when that is known, and where it was read', () => {
+            const chip = signalChips(repoWith({ dependencies: { runtimes: [{ name: 'node', release: '18', supports: '18+', open: true, source: 'package.json', runs: ['16', '18'], runsIn: ['Dockerfile'], eolDate: '2020-01-01' }] } }))[0];
+            expect(chip.label).toBe('EOL node 16, 18');
+            expect(chip.title).toContain('runs it: Dockerfile');
+        });
+
         it('filters repos with an EOL runtime', () => {
             expect(matchesSignalFilter(deps('2020-01-01'), 'eol-runtime')).toBe(true);
             expect(matchesSignalFilter(deps('2999-01-01'), 'eol-runtime')).toBe(false);
