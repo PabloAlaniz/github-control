@@ -95,6 +95,7 @@ dependencies = [
 [[package]]
 name = "tokio"
 version = "1.45.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
 
 [package.dependencies]
 name = "not-a-package"
@@ -368,6 +369,29 @@ ms@2.1.2:
     expect(tree('yarn.lock', berry)).toEqual({ '@scope/pkg@2.1.0*': ['left-pad@1.3.0'], 'left-pad@1.3.0': [] });
   });
 
+  it('takes a package yarn patches for the package it is', () => {
+    const lock = `__metadata:
+  version: 8
+
+"app@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "app@workspace:."
+  dependencies:
+    typescript: "npm:^5.4.0"
+  languageName: unknown
+  linkType: soft
+
+"typescript@npm:^5.4.0":
+  version: 5.9.3
+  resolution: "typescript@npm:5.9.3"
+
+"typescript@patch:typescript@npm%3A^5.4.0#optional!builtin<compat/typescript>":
+  version: 5.9.3
+  resolution: "typescript@patch:typescript@npm%3A5.9.3#optional!builtin<compat/typescript>::version=5.9.3&hash=8c6c40"
+`;
+    expect(tree('yarn.lock', lock)).toEqual({ 'typescript@5.9.3*': [] });
+  });
+
   it('reads what Cargo.lock, uv.lock and poetry.lock say each package requires', () => {
     const cargo = `version = 3
 
@@ -398,7 +422,7 @@ version = "2.0.60"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 `;
     expect(tree('Cargo.lock', cargo)).toEqual({
-      'app@0.1.0': ['serde@1.0.200', 'syn@2.0.60'], 'serde@1.0.200*': ['syn@1.0.109'], 'syn@1.0.109': [], 'syn@2.0.60*': [],
+      'serde@1.0.200*': ['syn@1.0.109'], 'syn@1.0.109': [], 'syn@2.0.60*': [],
     });
 
     const uv = `version = 1
@@ -441,7 +465,7 @@ name = "pytest"
 version = "8.3.3"
 `;
     expect(tree('uv.lock', uv)).toEqual({
-      'anyio@4.6.0': [], 'httpx@0.27.2*': ['anyio@4.6.0', 'typing-extensions@4.12.2'], 'my-app@0.1.0': ['httpx@0.27.2', 'pytest@8.3.3'],
+      'anyio@4.6.0': [], 'httpx@0.27.2*': ['anyio@4.6.0', 'typing-extensions@4.12.2'],
       'pytest@8.3.3*': [], 'typing-extensions@4.12.2': [],
     });
 
@@ -494,6 +518,28 @@ BUNDLED WITH
     expect(tree('Gemfile.lock', lock)).toEqual({
       'actionpack@7.1.3.4*': ['nokogiri@1.16.5', 'rack@3.1.3'], 'nokogiri@1.16.5': ['racc@1.8.0'], 'racc@1.8.0': [], 'rack@3.1.3*': [],
     });
+  });
+
+  it('leaves out the gem a repo publishes, and takes what it requires as asked for', () => {
+    const lock = `PATH
+  remote: .
+  specs:
+    widgets (0.3.0)
+      rack (>= 2.2)
+
+GEM
+  remote: https://rubygems.org/
+  specs:
+    diff-lcs (1.5.1)
+    rack (3.1.3)
+    rspec-core (3.13.0)
+      diff-lcs (>= 1.2)
+
+DEPENDENCIES
+  rspec-core
+  widgets!
+`;
+    expect(tree('Gemfile.lock', lock)).toEqual({ 'diff-lcs@1.5.1': [], 'rack@3.1.3*': [], 'rspec-core@3.13.0*': ['diff-lcs@1.5.1'] });
   });
 
   it('reads the tree of packages.lock.json, with what a project reference asks for as asked for', () => {

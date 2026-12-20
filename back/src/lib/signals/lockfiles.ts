@@ -171,7 +171,8 @@ function parseYarnLock(text: string): LockedPackage[] {
     if (required && (section === 'dependencies' || section === 'optionalDependencies')) block.requires.push(`${required[1]}@${required[2]}`);
   }
 
-  const nameOf = (spec: string) => (spec.lastIndexOf('@') > 0 ? spec.slice(0, spec.lastIndexOf('@')) : null);
+  // The name ends at the first `@` past a scope: the range can hold more (`typescript@patch:typescript@npm%3A^5.4.0#…`, berry's own patch of a package).
+  const nameOf = (spec: string) => (spec.indexOf('@', 1) > 0 ? spec.slice(0, spec.indexOf('@', 1)) : null);
   const isPackage = (candidate: Block) => /^\d/.test(candidate.version) && candidate.specs[0] !== '__metadata' && !candidate.specs.some((spec) => spec.includes('@workspace:'));
   const bySpec = new Map<string, Block>();
   for (const candidate of blocks) if (isPackage(candidate)) for (const spec of candidate.specs) bySpec.set(spec, candidate);
@@ -253,7 +254,8 @@ function parseTomlPackages(ecosystem: LockedPackage['ecosystem'], flavor: 'cargo
       .map((target): LockedRef => [target.name, target.version]));
     const projects = blocks.filter((block) => block.project);
     const direct = new Set(projects.flatMap(refs).map((ref) => ref.join('\n')));
-    return unique(ecosystem, blocks.map((block) => ({
+    // The project and its workspace members are listed too: what they ask for is direct, and they are not dependencies.
+    return unique(ecosystem, blocks.filter((block) => !block.project).map((block) => ({
       name: block.name, version: block.version, requires: refs(block),
       ...(flavor !== 'poetry' && projects.length > 0 ? { direct: direct.has(`${block.name}\n${block.version}`) } : {}),
     })));
@@ -273,25 +275,29 @@ function parseGoSum(text: string): LockedPackage[] {
 /**
  * Gemfile.lock: the `specs:` of its GEM, GIT and PATH sections at four spaces,
  * their requirements at six, and what the Gemfile asks for under DEPENDENCIES.
+ * A PATH gem is the project's own (the gem the repo publishes, an engine in a
+ * folder): what it requires is asked for by the project, and it is not listed.
  */
 function parseGemfileLock(text: string): LockedPackage[] {
   // "1.15.5-x86_64-linux": the platform is not part of the version.
   const withoutPlatform = (version: string) => version.replace(/-(x86|x64|arm|aarch|universal|java|mingw|mswin|musl).*$/, '');
-  const specs: { name: string; version: string; wants: string[] }[] = [];
+  const specs: { name: string; version: string; wants: string[]; own: boolean }[] = [];
   const asked = new Set<string>();
   let section = '';
   for (const line of text.split(/\r?\n/)) {
     if (/^\S/.test(line)) { section = line.trim(); continue; }
     const spec = /^ {4}(\S+) \(([^)]+)\)$/.exec(line);
-    if (spec) specs.push({ name: spec[1], version: withoutPlatform(spec[2]), wants: [] });
+    if (spec) specs.push({ name: spec[1], version: withoutPlatform(spec[2]), wants: [], own: section === 'PATH' });
     const wanted = /^ {6}(\S+)/.exec(line);
     if (wanted && specs.length > 0) specs[specs.length - 1].wants.push(wanted[1]);
     const dependency = section === 'DEPENDENCIES' ? /^ {2}([^\s!]+)/.exec(line) : null;
     if (dependency) asked.add(dependency[1]);
   }
+  for (const spec of specs) if (spec.own) for (const name of spec.wants) asked.add(name);
   // Bundler pins one version of each gem.
-  const versionOf = new Map(specs.map((spec) => [spec.name, spec.version]));
-  return unique('rubygems', specs.map((spec) => ({
+  const pinned = specs.filter((spec) => !spec.own);
+  const versionOf = new Map(pinned.map((spec) => [spec.name, spec.version]));
+  return unique('rubygems', pinned.map((spec) => ({
     name: spec.name, version: spec.version, direct: asked.has(spec.name),
     requires: spec.wants.filter((name) => versionOf.has(name)).map((name): LockedRef => [name, versionOf.get(name)!]),
   })), true);
