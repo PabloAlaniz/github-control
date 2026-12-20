@@ -1,5 +1,5 @@
 import type { SignalCollector } from './types';
-import { findLockfiles, parseLockfile, type LockedPackage } from './lockfiles';
+import { findLockfiles, isRequirementsFile, lockedKey, parseLockfile, type LockedPackage } from './lockfiles';
 
 /** Packages kept per repo. Beyond it the list is cut and marked as truncated. */
 const MAX_PACKAGES = 5000;
@@ -17,8 +17,10 @@ export const collectLockfile: SignalCollector = async (ctx) => {
   for (const path of lockfiles) {
     const text = await ctx.readFile(path);
     if (text === null) continue;
-    read.push(path);
-    for (const pkg of parseLockfile(path, text)) packages.set(`${pkg.ecosystem}\n${pkg.name}\n${pkg.version}`, pkg);
+    const pinned = parseLockfile(path, text);
+    // A requirements file that pins nothing is a manifest, not a lockfile.
+    if (pinned.length > 0 || !isRequirementsFile(path)) read.push(path);
+    for (const pkg of pinned) if (!packages.has(lockedKey(pkg))) packages.set(lockedKey(pkg), pkg);
   }
 
   const all = [...packages.values()];

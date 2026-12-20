@@ -3,13 +3,20 @@
  * direct and transitive, at its resolved version.
  */
 import { parse as parseYaml } from 'yaml';
-import type { Dependency } from './manifests';
+import { readRequirements, type Dependency } from './manifests';
 
 export interface LockedPackage {
   ecosystem: Dependency['ecosystem'];
   name: string;
   version: string;
 }
+
+/**
+ * What makes a pinned package one and the same across the lockfiles of a repo.
+ * A Python package is the same however a file spells it: `typing_extensions`, `typing-extensions`.
+ */
+export const lockedKey = (pkg: LockedPackage) =>
+  `${pkg.ecosystem}\n${pkg.ecosystem === 'pypi' ? pkg.name.toLowerCase().replace(/[-_.]+/g, '-') : pkg.name}\n${pkg.version}`;
 
 type Parser = (text: string) => LockedPackage[];
 
@@ -137,6 +144,19 @@ function parseNugetLock(text: string): LockedPackage[] {
   return unique('nuget', pairs);
 }
 
+/**
+ * A requirements file that pins what it lists: one compiled by pip-compile or
+ * uv, or one where every requirement has an exact version (`pip freeze`).
+ * Names are written as PyPI normalizes them, so they match the other lockfiles'.
+ */
+function parseRequirementsLock(text: string): LockedPackage[] {
+  const { compiled, requirements } = readRequirements(text);
+  const pinned = requirements
+    .map((requirement): [string, string] => [requirement.name.replace(/[-_.]+/g, '-'), /^={2,3}\s*([^\s,*]+)$/.exec(requirement.spec)?.[1] ?? ''])
+    .filter(([, version]) => version);
+  return compiled || pinned.length === requirements.length ? unique('pypi', pinned) : [];
+}
+
 const PARSERS: [RegExp, Parser][] = [
   [/^(package-lock|npm-shrinkwrap)\.json$/, parsePackageLock],
   [/^pnpm-lock\.yaml$/, parsePnpmLock],
@@ -150,13 +170,24 @@ const PARSERS: [RegExp, Parser][] = [
 ];
 
 const EXCLUDED_DIR = /(^|\/)(node_modules|vendor|dist|build|target|\.venv|venv|__pycache__|\.git|fixtures|testdata|examples?)(\/|$)/i;
-const parserFor = (path: string) => PARSERS.find(([pattern]) => pattern.test(path.split('/').pop() ?? ''))?.[1] ?? null;
+/** `requirements.txt`, `requirements-dev.txt`, `requirements/base.txt`: lockfiles only when they pin what they list. */
+const REQUIREMENTS = /(^|\/)(requirements[\w.-]*|requirements\/[\w.-]+)\.txt$/i;
+/** A requirements file: a lockfile only when it pins what it lists. */
+export const isRequirementsFile = (path: string) => REQUIREMENTS.test(path);
+const parserFor = (path: string) => PARSERS.find(([pattern]) => pattern.test(path.split('/').pop() ?? ''))?.[1]
+  ?? (REQUIREMENTS.test(path) ? parseRequirementsLock : null);
 
-/** Supported lockfiles within a tree, shallowest first, up to `limit`. */
+/**
+ * Supported lockfiles within a tree, shallowest first, up to `limit`.
+ * Requirements files come after the others: most of them pin nothing, and
+ * they must not take the place of a real lockfile.
+ */
 export function findLockfiles(paths: string[], limit = 6, maxDepth = 4): string[] {
+  const depth = (path: string) => path.split('/').length;
+  const last = (path: string) => (REQUIREMENTS.test(path) ? 1 : 0);
   return paths
-    .filter((path) => parserFor(path) && !EXCLUDED_DIR.test(path) && path.split('/').length <= maxDepth)
-    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
+    .filter((path) => parserFor(path) && !EXCLUDED_DIR.test(path) && depth(path) <= maxDepth)
+    .sort((a, b) => last(a) - last(b) || depth(a) - depth(b) || a.localeCompare(b))
     .slice(0, limit);
 }
 
