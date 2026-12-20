@@ -49,7 +49,8 @@ export type SignalsByKind = Record<string, Record<string, unknown>>;
 /**
  * Groups records as `{ full_name: { kind: { ...data, checked_at } } }`.
  * With `summary`, the `items` list of each signal is left out: by convention
- * that key holds the long detail, which listings do not need.
+ * that key holds the long detail, which listings do not need. `graph` is
+ * always left out.
  */
 export function groupSignals(records: SignalRecord[], { summary = false } = {}): Map<string, SignalsByKind> {
   const byRepo = new Map<string, SignalsByKind>();
@@ -57,8 +58,9 @@ export function groupSignals(records: SignalRecord[], { summary = false } = {}):
     // Only what a signal sync collects: other stored kinds (`usage`) are read where they are needed.
     if (!(SIGNAL_KINDS as string[]).includes(record.kind)) continue;
     const signals = byRepo.get(record.full_name) ?? {};
-    const { items, ...rest } = record.data;
-    signals[record.kind] = { ...(summary ? rest : record.data), checked_at: record.checked_at };
+    // `graph` (the tree of a lockfile) is only read by what works on it: it is in no listing, and not in the detail either.
+    const { items, graph, ...rest } = record.data;
+    signals[record.kind] = { ...(summary ? rest : { ...rest, ...(items === undefined ? {} : { items }) }), checked_at: record.checked_at };
     byRepo.set(record.full_name, signals);
   }
   return byRepo;

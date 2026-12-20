@@ -358,6 +358,99 @@ describe('DependenciesPage', () => {
         expect(within(screen.getByText('EOL runtimes').closest('div')).getByText('1')).toBeInTheDocument();
     });
 
+    describe('what a dependency brings along', () => {
+        const [react, vitest, fastapi] = payload.packages;
+        const withTrees = {
+            ...payload,
+            packages: [
+                {
+                    ...react, tree: { exclusive: 14, repos: 2 },
+                    usages: [{ ...react.usages[0], tree: { brings: 4, exclusive: 2 } }, { ...react.usages[1], tree: { brings: 30, exclusive: 12 } }],
+                },
+                { ...vitest, tree: null, usages: vitest.usages.map(u => ({ ...u, tree: null })) },
+                { ...fastapi, tree: null },
+            ],
+        };
+        const simulation = (overrides = {}) => ({
+            repo: 'me/a', available: true, packages: [{ name: 'react', status: 'direct' }], tree: 7, remaining: 5,
+            removed: [{ ecosystem: 'npm', name: 'react', version: '17.0.2' }, { ecosystem: 'npm', name: 'scheduler', version: '0.20.2' }],
+            vulnerabilities: [], truncated: false, ...overrides,
+        });
+        const mock = (removal = () => respond(simulation())) => api.apiFetch.mockImplementation((path) => (
+            path.startsWith('/api/dependencies/removal') ? removal(path) : respond(withTrees)
+        ));
+        const open = async () => {
+            render(<DependenciesPage />);
+            await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+            fireEvent.click(screen.getByText('react'));
+        };
+
+        it('shows what removing a package everywhere would take off, and what it brings into each repo', async () => {
+            mock();
+            await open();
+
+            expect(screen.getByRole('columnheader', { name: 'Would remove' })).toBeInTheDocument();
+            expect(screen.getByText('14')).toHaveAttribute('title', expect.stringContaining('added up over 2 repos'));
+            expect(screen.getByText('brings 4 · 2 only through it')).toBeInTheDocument();
+            expect(screen.getByText('brings 30 · 12 only through it')).toBeInTheDocument();
+            // Nothing was asked for yet: the simulation runs when it is opened.
+            expect(api.apiFetch).toHaveBeenCalledTimes(1);
+        });
+
+        it('simulates the removal in one repo when asked to, and lists what would leave', async () => {
+            mock(() => respond(simulation({ vulnerabilities: [{ id: 'GHSA-x', ecosystem: 'npm', name: 'scheduler', version: '0.20.2', severity: 'high' }] })));
+            await open();
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+
+            const status = (await screen.findByText(/Removing it would take/)).closest('[role="status"]');
+            expect(api.apiFetch).toHaveBeenCalledWith('/api/dependencies/removal?repo=me%2Fa&package=react');
+            expect(status).toHaveTextContent('Removing it would take 2 packages of 7 off the tree of me/a, and 1 known vulnerability with them:');
+            expect(status).toHaveTextContent('react 17.0.2, scheduler 0.20.2');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Hide removal' }));
+            expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        });
+
+        it('says so when nothing would leave, when the tree is not known, and when the request fails', async () => {
+            const answers = [
+                respond(simulation({ removed: [], remaining: 7 })),
+                respond(simulation({ available: false, removed: [], tree: 0, remaining: 0 })),
+                respond({ error: 'repo is required' }, false),
+            ];
+            mock(() => answers.shift());
+            await open();
+
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+            expect(await screen.findByText(/another of its dependencies requires react too/)).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Hide removal' }));
+
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+            expect(await screen.findByText(/do not record what requires what/)).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Hide removal' }));
+
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+            expect(await screen.findByRole('alert')).toHaveTextContent('repo is required');
+        });
+
+        it('sums up a long list of packages', async () => {
+            const removed = Array.from({ length: 45 }, (_, i) => ({ ecosystem: 'npm', name: `pkg-${i}`, version: '1.0.0' }));
+            mock(() => respond(simulation({ removed, tree: 60, remaining: 15, truncated: true })));
+            await open();
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+
+            const status = (await screen.findByText(/Removing it would take/)).closest('[role="status"]');
+            expect(status).toHaveTextContent('45 packages of 60');
+            expect(status).toHaveTextContent('pkg-39 1.0.0 and 5 more');
+            expect(status).toHaveTextContent('the tree is cut');
+        });
+
+        it('has no column for it while no lockfile records a tree', async () => {
+            render(<DependenciesPage />);
+            await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+            expect(screen.queryByRole('columnheader', { name: 'Would remove' })).not.toBeInTheDocument();
+        });
+    });
+
     it('tells apart what only tests import, tooling nobody imports and what nothing imports', async () => {
         const [react, fastapi, vitest] = payload.packages;
         api.apiFetch.mockReturnValue(respond({

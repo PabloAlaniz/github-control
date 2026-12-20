@@ -150,7 +150,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'list_dependencies',
-    description: 'Which repositories use each package and at what version, where major versions diverge, how many source files import it (imports.kind says whether the product imports it, only its tests do, it is tooling nobody imports, or nothing does: "none" marks a possible leftover), and runtimes past their end of life.',
+    description: 'Which repositories use each package and at what version, where major versions diverge, how many source files import it (imports.kind says whether the product imports it, only its tests do, it is tooling nobody imports, or nothing does: "none" marks a possible leftover), what it adds to each repository\'s dependency tree (tree.brings, and tree.exclusive: the packages only it brings, which removing it would take off), and runtimes past their end of life.',
     readOnly: true,
     inputSchema: {
       type: 'object',
@@ -176,6 +176,26 @@ export const TOOLS: Tool[] = [
     async run(args, api) {
       if (typeof args.name !== 'string' || args.name.trim().length < 2) throw new ToolError('"name" must be a package name');
       return ask(api, 'GET', `/api/dependencies/locate?name=${encodeURIComponent(args.name.trim())}`);
+    },
+  },
+  {
+    name: 'simulate_dependency_removal',
+    description: 'What would leave a repository\'s dependency tree if it stopped depending on one or more packages, all at once: the packages themselves, everything only they bring (what another dependency also requires stays), and the known vulnerabilities that would go with them. Read from the lockfiles as last synced: nothing is changed. Use it to see what removing a dependency is really worth before doing it; list_dependencies says what each dependency brings in each repository (`tree`).',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repo: { type: 'string', description: 'The repository, as owner/name' },
+        packages: { type: 'array', items: { type: 'string' }, description: 'The direct dependencies to remove, by name, e.g. ["express"]' },
+      },
+      required: ['repo', 'packages'],
+    },
+    async run(args, api) {
+      if (typeof args.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(args.repo)) throw new ToolError('"repo" must be a repository, as owner/name');
+      const packages = Array.isArray(args.packages) ? args.packages.filter((name): name is string => typeof name === 'string' && name.trim() !== '') : [];
+      if (packages.length === 0 || packages.length > 50) throw new ToolError('"packages" must list the dependencies to remove (1 to 50)');
+      const query = packages.map((name) => `package=${encodeURIComponent(name.trim())}`).join('&');
+      return ask(api, 'GET', `/api/dependencies/removal?repo=${encodeURIComponent(args.repo)}&${query}`);
     },
   },
   {

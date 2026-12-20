@@ -373,6 +373,77 @@ const USAGE_IMPORTS = {
     none: () => 'no imports found',
 };
 
+const packageCount = (count) => `${count} package${count === 1 ? '' : 's'}`;
+
+/** How many of the removed packages are listed before the rest is summed up. */
+const MAX_REMOVED_SHOWN = 40;
+
+/**
+ * What would leave a repo's dependency tree without one of its dependencies.
+ * Asked for when opened: the tree is read from the lockfiles of the last sync.
+ */
+function RemovalPreview({ repo, name }) {
+    const [state, setState] = useState({ loading: true });
+
+    useEffect(() => {
+        let active = true;
+        apiFetch(`/api/dependencies/removal?repo=${encodeURIComponent(repo)}&package=${encodeURIComponent(name)}`)
+            .then(async (res) => {
+                const body = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+                if (active) setState({ result: body });
+            })
+            .catch((err) => { if (active) setState({ error: err.message }); });
+        return () => { active = false; };
+    }, [repo, name]);
+
+    if (state.loading) return <p className="basis-full text-gray-500" role="status">Working out what would leave…</p>;
+    if (state.error) return <p className="basis-full text-red-600" role="alert">{state.error}</p>;
+    const { result } = state;
+    if (!result.available) return <p className="basis-full text-gray-500" role="status">The lockfiles of {repo} do not record what requires what, as of the last sync.</p>;
+    if (result.removed.length === 0) {
+        return <p className="basis-full text-gray-600" role="status">Nothing would leave the tree of {repo}: another of its dependencies requires {name} too.</p>;
+    }
+    const shown = result.removed.slice(0, MAX_REMOVED_SHOWN);
+    return (
+        <div className="basis-full rounded border border-gray-200 bg-white px-3 py-2 text-gray-700" role="status">
+            <p>
+                Removing it would take {packageCount(result.removed.length)} of {result.tree} off the tree of {repo}
+                {result.vulnerabilities.length > 0 && (
+                    <span className="text-amber-700">, and {result.vulnerabilities.length} known {result.vulnerabilities.length === 1 ? 'vulnerability' : 'vulnerabilities'} with {result.removed.length === 1 ? 'it' : 'them'}</span>
+                )}
+                {result.truncated && <span className="text-gray-500"> (the tree is cut: the repo pins more packages than are kept)</span>}:
+            </p>
+            <p className="mt-1 font-mono text-gray-600">
+                {shown.map(pkg => `${pkg.name} ${pkg.version}`).join(', ')}
+                {result.removed.length > shown.length && ` and ${result.removed.length - shown.length} more`}
+            </p>
+        </div>
+    );
+}
+
+/** What a dependency adds to a repo's tree, and a way to see what removing it would take off. */
+function UsageTree({ usage, name }) {
+    const [open, setOpen] = useState(false);
+    const { brings, exclusive } = usage.tree;
+    return (
+        <>
+            <span className="text-gray-500" title="Packages it brings into the lockfile, itself included, and how many of them nothing else the repo depends on requires">
+                brings {brings} · {exclusive} only through it
+            </span>
+            <button
+                type="button"
+                className="rounded text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
+            >
+                {open ? 'Hide removal' : 'Simulate removal'}
+            </button>
+            {open && <RemovalPreview repo={usage.repo} name={name} />}
+        </>
+    );
+}
+
 /** Few files of the product import it, or none does: tests and tooling are not what the filter is after. */
 const isRarelyImported = (imports) => {
     const kind = importKind(imports);
@@ -382,7 +453,7 @@ const isRarelyImported = (imports) => {
 /** Some repo declares it and imports it nowhere, tooling aside. */
 const isUnusedSomewhere = (imports) => (imports.unused_repos ?? (importKind(imports) === 'none' ? 1 : 0)) > 0;
 
-function PackageRow({ pkg, open, onToggle }) {
+function PackageRow({ pkg, open, onToggle, showTree }) {
     return (
         <>
             <tr className="hover:bg-gray-50/50 cursor-pointer" onClick={onToggle}>
@@ -413,6 +484,13 @@ function PackageRow({ pkg, open, onToggle }) {
                         ? <ImportsCell imports={pkg.imports} />
                         : <span className="text-gray-400" title="Source files not read yet, or imports are not read for this ecosystem">-</span>}
                 </td>
+                {showTree && (
+                    <td className="px-4 py-2 text-right tabular-nums text-gray-700">
+                        {pkg.tree
+                            ? <span title={`Packages that would leave the lockfiles without it: itself and what only it brings, added up over ${repos(pkg.tree.repos)}`}>{pkg.tree.exclusive}</span>
+                            : <span className="text-gray-400" title="No lockfile of the repos that declare it records what requires what">-</span>}
+                    </td>
+                )}
                 <td className="px-4 py-2">
                     {pkg.latest ? (
                         <span className="flex flex-wrap items-center gap-1">
@@ -429,7 +507,7 @@ function PackageRow({ pkg, open, onToggle }) {
             </tr>
             {open && (
                 <tr className="bg-gray-50/60">
-                    <td colSpan={7} className="px-10 py-2">
+                    <td colSpan={showTree ? 8 : 7} className="px-10 py-2">
                         <ul className="space-y-1">
                             {pkg.usages.map(u => (
                                 <li key={`${u.repo}:${u.manifest}:${u.scope}`} className="flex flex-wrap items-baseline gap-x-3 text-xs">
@@ -445,6 +523,7 @@ function PackageRow({ pkg, open, onToggle }) {
                                             {USAGE_IMPORTS[importKind(u.imports)](u.imports)}
                                         </span>
                                     )}
+                                    {u.tree && <UsageTree usage={u} name={pkg.name} />}
                                 </li>
                             ))}
                         </ul>
@@ -487,6 +566,7 @@ export function DependenciesPage() {
     const hasOwn = useMemo(() => packages.some(p => p.own), [packages]);
     const hasImports = useMemo(() => packages.some(p => p.imports), [packages]);
     const hasLatest = useMemo(() => packages.some(p => p.latest), [packages]);
+    const hasTree = useMemo(() => packages.some(p => p.tree), [packages]);
 
     const filtered = useMemo(() => {
         const base = packages.filter(p =>
@@ -579,16 +659,17 @@ export function DependenciesPage() {
                                     <th className="px-4 py-2 text-left font-semibold">Major versions</th>
                                     <th className="px-4 py-2 text-right font-semibold" title="Distinct versions pinned in lockfiles">Pinned versions</th>
                                     <th className="px-4 py-2 text-right font-semibold" title="Source files that import it, tests aside, in the repos whose files were read (JavaScript, TypeScript and Python). Tooling is not expected to be imported.">Imported in</th>
+                                    {hasTree && <th className="px-4 py-2 text-right font-semibold" title="Packages that would leave the lockfiles if it were removed: itself and everything only it brings, added up over the repos. Open a package to simulate it repo by repo.">Would remove</th>}
                                     <th className="px-4 py-2 text-left font-semibold" title="What npm or PyPI serves by default, as of the last sync">Latest</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
                                 {filtered.slice(0, MAX_ROWS).map(pkg => {
                                     const key = `${pkg.ecosystem}:${pkg.name}`;
-                                    return <PackageRow key={key} pkg={pkg} open={openRows.has(key)} onToggle={() => toggleRow(key)} />;
+                                    return <PackageRow key={key} pkg={pkg} open={openRows.has(key)} onToggle={() => toggleRow(key)} showTree={hasTree} />;
                                 })}
                                 {filtered.length === 0 && (
-                                    <tr><td colSpan={7} className="px-4 py-6 text-center text-gray-400">No packages match</td></tr>
+                                    <tr><td colSpan={hasTree ? 8 : 7} className="px-4 py-6 text-center text-gray-400">No packages match</td></tr>
                                 )}
                             </tbody>
                         </table>

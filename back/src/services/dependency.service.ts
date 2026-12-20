@@ -2,6 +2,7 @@ import type { AppContext } from '../application/context';
 import type { SignalRecord } from '../application/ports/storage';
 import { globToRegExp, resolvePolicy } from '../domain/policy';
 import { majorOf } from '../lib/signals/manifests';
+import { packageKey, simulateRemoval, type ImpactRow, type LockGraph } from '../lib/signals/lockgraph';
 import { runtimeStatus } from '../lib/signals/runtimes';
 import { compareVersions } from '../lib/signals/vulnerabilities';
 import { importKind, indexUsage, isToolPackage, moduleMap, type ImportKind, type ModuleMap, type PackageImports, type UsageRow } from '../lib/usage/resolve';
@@ -15,6 +16,11 @@ interface Usage {
   imports: (PackageImports & { kind: ImportKind }) | null;
   /** Major versions behind the registry's latest. Null when that is not known. */
   behind: number | null;
+  /**
+   * What it adds to the repo's dependency tree: the packages it brings, itself included, and the ones only it
+   * brings (`exclusive`), which removing it would take off. Null when the repo's lockfiles do not record the tree.
+   */
+  tree: { brings: number; exclusive: number } | null;
 }
 
 type LockRow = [ecosystem: string, name: string, version: string];
@@ -30,6 +36,17 @@ function resolvedVersions(locks: SignalRecord[]): Map<string, string[]> {
     for (const [ecosystem, name, version] of (record.data.items ?? []) as LockRow[]) {
       const key = `${record.full_name}\n${ecosystem}\n${normalize(ecosystem, name)}`;
       byPackage.set(key, [...(byPackage.get(key) ?? []), version]);
+    }
+  }
+  return byPackage;
+}
+
+/** `repo \n ecosystem \n name` → what the dependency brings into that repo's tree, from its lockfiles. */
+function treeImpacts(locks: SignalRecord[]): Map<string, { brings: number; exclusive: number }> {
+  const byPackage = new Map<string, { brings: number; exclusive: number }>();
+  for (const record of locks) {
+    for (const [ecosystem, name, brings, exclusive] of ((record.data.graph as { impact?: ImpactRow[] } | null)?.impact ?? [])) {
+      byPackage.set(`${record.full_name}\n${ecosystem}\n${normalize(ecosystem, name)}`, { brings, exclusive });
     }
   }
   return byPackage;
@@ -51,6 +68,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
   const policy = resolvePolicy(ctx.config);
   const latest = latestVersions(registry);
   const resolved = resolvedVersions(locks);
+  const impacts = treeImpacts(locks);
   const ownPatterns = policy.dependencies.own.map(globToRegExp);
   const active = new Set(repos.map((repo) => repo.full_name as string));
   const synced = records.filter((record) => active.has(record.full_name));
@@ -75,6 +93,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
         scope: item.scope, manifest: item.manifest,
         resolved: resolved.get(`${record.full_name}\n${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`) ?? [],
         imports: withKind(importsOf.get(record.full_name)?.(item.ecosystem, item.name) ?? null),
+        tree: impacts.get(`${record.full_name}\n${key}`) ?? null,
       });
       packages.set(key, entry);
     }
@@ -107,6 +126,8 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
           /** Every distinct version the lockfiles pin for it, oldest first. */
           resolved_versions: [...new Set(pkg.usages.flatMap((u) => u.resolved))].sort(compareVersions),
           imports: totalImports(pkg.usages),
+          /** What removing it everywhere would take off the trees of the repos whose lockfiles record one (`repos`). Null when none does. */
+          tree: totalTree(pkg.usages),
           /** What the public registry serves by default. Null when it was not asked, or does not know the package. */
           latest: latest.get(`${pkg.ecosystem}\n${normalize(pkg.ecosystem, pkg.name)}`) ?? null,
           usages: pkg.usages,
@@ -210,6 +231,75 @@ function totalImports(usages: Usage[]): (PackageImports & { kind: ImportKind; re
   }
   total.kind = importKind(total, tools === byRepo.size);
   return total;
+}
+
+/** A repo that declares the package in several manifests counts once. */
+function totalTree(usages: Usage[]): { exclusive: number; repos: number } | null {
+  const byRepo = new Map<string, number>();
+  for (const usage of usages) if (usage.tree) byRepo.set(usage.repo, usage.tree.exclusive);
+  if (byRepo.size === 0) return null;
+  return { exclusive: [...byRepo.values()].reduce((sum, exclusive) => sum + exclusive, 0), repos: byRepo.size };
+}
+
+export interface RemovalSimulation {
+  repo: string;
+  /** False when the repo has no lockfile that records what requires what: nothing can be simulated. */
+  available: boolean;
+  /**
+   * What was asked to remove, and what each is in the repo's tree: `direct` (the project asks for it, so it can be
+   * removed), `transitive` (only other packages require it: removing it is not up to the repo) or `absent`.
+   */
+  packages: { name: string; status: 'direct' | 'transitive' | 'absent' }[];
+  /** Packages the project's dependencies add up to today, and after the removal. */
+  tree: number;
+  remaining: number;
+  /** The packages that would leave the lockfiles: the ones removed and everything only they bring. */
+  removed: { ecosystem: string; name: string; version: string }[];
+  /** Known vulnerabilities that would leave with them. Empty unless the policy turns the lookup on. */
+  vulnerabilities: { id: string; ecosystem: string; name: string; version: string; severity: string }[];
+  /** The repo pins more packages than are kept: the tree is cut, and the figures fall short. */
+  truncated: boolean;
+}
+
+/**
+ * What would leave a repo's dependency tree if it stopped asking for the given
+ * packages, all at once: each of them, and every package nothing else the
+ * project asks for requires. Read from the tree the last sync stored; nothing
+ * is installed, resolved or changed.
+ */
+export async function simulateDependencyRemoval(ctx: AppContext, repo: string, names: string[]): Promise<RemovalSimulation> {
+  const signals = await ctx.storage.signals.getRepoSignals(repo);
+  const lock = signals.find((signal) => signal.kind === 'lockfile')?.data;
+  const items = (lock?.items ?? []) as LockRow[];
+  const graph = (lock?.graph ?? null) as LockGraph | null;
+  const wanted = [...new Set(names.map((name) => name.trim()).filter(Boolean))];
+  if (!graph) {
+    return { repo, available: false, packages: wanted.map((name) => ({ name, status: 'absent' })), tree: 0, remaining: 0, removed: [], vulnerabilities: [], truncated: false };
+  }
+
+  const packages = items.map(([ecosystem, name]) => ({ ecosystem, name }));
+  const keysOf = (name: string) => graph.ecosystems.map((ecosystem) => packageKey(ecosystem, name));
+  const direct = new Set(graph.roots.map((index) => packageKey(packages[index].ecosystem, packages[index].name)));
+  const pinned = new Set(packages.map((pkg) => packageKey(pkg.ecosystem, pkg.name)));
+  const { tree, removed } = simulateRemoval(packages, graph, new Set(wanted.flatMap(keysOf)));
+  const gone = new Set(removed.map((index) => items[index].join('\n')));
+  const findings = (signals.find((signal) => signal.kind === 'vulnerabilities')?.data.items ?? []) as Record<string, any>[];
+
+  return {
+    repo,
+    available: true,
+    packages: wanted.map((name) => ({
+      name,
+      status: keysOf(name).some((key) => direct.has(key)) ? 'direct' : keysOf(name).some((key) => pinned.has(key)) ? 'transitive' : 'absent',
+    })),
+    tree,
+    remaining: tree - removed.length,
+    removed: removed.map((index) => ({ ecosystem: items[index][0], name: items[index][1], version: items[index][2] })),
+    vulnerabilities: findings
+      .filter((finding) => gone.has(`${finding.ecosystem}\n${finding.name}\n${finding.version}`))
+      .map((finding) => ({ id: finding.id, ecosystem: finding.ecosystem, name: finding.name, version: finding.version, severity: finding.severity })),
+    truncated: lock?.truncated === true,
+  };
 }
 
 export interface PackageLocation {

@@ -21347,12 +21347,17 @@
      "runtimes": [
       {
        "name": "node",
-       "version": ">=22",
-       "source": "package.json",
+       "version": "22",
+       "source": ".nvmrc",
        "release": "22",
-       "eolDate": "2027-04-30"
+       "newest": "22",
+       "open": false,
+       "supports": "22",
+       "eolDate": "2027-04-30",
+       "minEolDate": null
       }
      ],
+     "provides": [],
      "items": [
       {
        "ecosystem": "npm",
@@ -22153,7 +22158,137 @@
        "zod",
        "4.0.5"
       ]
-     ]
+     ],
+     "graph": {
+      "requires": [
+       [
+        6,
+        10,
+        17
+       ],
+       [
+        4,
+        7
+       ],
+       [],
+       [],
+       [
+        7,
+        18
+       ],
+       [
+        3,
+        19
+       ],
+       [
+        11
+       ],
+       [],
+       [],
+       [],
+       [],
+       [],
+       [],
+       [],
+       [],
+       [
+        2,
+        8,
+        13
+       ],
+       [
+        1,
+        4
+       ],
+       [],
+       [],
+       [],
+       [],
+       [],
+       [
+        14
+       ],
+       [
+        9,
+        13
+       ],
+       [
+        2,
+        18,
+        20
+       ]
+      ],
+      "roots": [
+       0,
+       5,
+       12,
+       15,
+       16,
+       21,
+       22,
+       23,
+       24
+      ],
+      "ecosystems": [
+       "npm"
+      ],
+      "impact": [
+       [
+        "npm",
+        "@tanstack/react-query",
+        5,
+        5
+       ],
+       [
+        "npm",
+        "react-dom",
+        5,
+        4
+       ],
+       [
+        "npm",
+        "eslint",
+        3,
+        3
+       ],
+       [
+        "npm",
+        "react",
+        4,
+        2
+       ],
+       [
+        "npm",
+        "zod",
+        4,
+        2
+       ],
+       [
+        "npm",
+        "vitest",
+        3,
+        2
+       ],
+       [
+        "npm",
+        "typescript",
+        2,
+        2
+       ],
+       [
+        "npm",
+        "next",
+        1,
+        1
+       ],
+       [
+        "npm",
+        "tailwindcss",
+        1,
+        1
+       ]
+      ]
+     }
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -22311,10 +22446,15 @@
        "name": "go",
        "version": "1.24",
        "source": "go.mod",
-       "release": "1",
-       "eolDate": null
+       "release": "1.24",
+       "newest": null,
+       "open": true,
+       "supports": "1.24+",
+       "eolDate": null,
+       "minEolDate": null
       }
      ],
+     "provides": [],
      "items": [
       {
        "ecosystem": "go",
@@ -22793,7 +22933,8 @@
        "golang.org/x/sys",
        "v0.33.0"
       ]
-     ]
+     ],
+     "graph": null
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -22896,12 +23037,17 @@
      "runtimes": [
       {
        "name": "node",
-       "version": ">=20",
-       "source": "package.json",
+       "version": "20",
+       "source": ".nvmrc",
        "release": "20",
-       "eolDate": "2026-04-30"
+       "newest": "20",
+       "open": false,
+       "supports": "20",
+       "eolDate": "2026-04-30",
+       "minEolDate": null
       }
      ],
+     "provides": [],
      "items": [
       {
        "ecosystem": "npm",
@@ -23565,7 +23711,135 @@
        "vitest",
        "3.2.0"
       ]
-     ]
+     ],
+     "graph": {
+      "requires": [
+       [
+        1,
+        13
+       ],
+       [
+        3,
+        8
+       ],
+       [
+        6,
+        10
+       ],
+       [],
+       [
+        10
+       ],
+       [
+        19
+       ],
+       [
+        16
+       ],
+       [],
+       [
+        11,
+        12
+       ],
+       [],
+       [],
+       [],
+       [],
+       [],
+       [
+        1
+       ],
+       [
+        11,
+        17
+       ],
+       [
+        18,
+        19
+       ],
+       [],
+       [],
+       [],
+       [
+        9
+       ],
+       [
+        16
+       ],
+       [
+        0,
+        13
+       ],
+       [
+        0,
+        4,
+        7
+       ]
+      ],
+      "roots": [
+       2,
+       5,
+       14,
+       15,
+       20,
+       21,
+       22,
+       23
+      ],
+      "ecosystems": [
+       "npm"
+      ],
+      "impact": [
+       [
+        "npm",
+        "vitest",
+        11,
+        3
+       ],
+       [
+        "npm",
+        "clsx",
+        6,
+        2
+       ],
+       [
+        "npm",
+        "react-dom",
+        3,
+        2
+       ],
+       [
+        "npm",
+        "storybook",
+        2,
+        2
+       ],
+       [
+        "npm",
+        "typescript",
+        8,
+        1
+       ],
+       [
+        "npm",
+        "react",
+        6,
+        1
+       ],
+       [
+        "npm",
+        "tailwindcss",
+        4,
+        1
+       ],
+       [
+        "npm",
+        "eslint",
+        2,
+        1
+       ]
+      ]
+     }
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -23671,9 +23945,14 @@
        "version": "3.9",
        "source": ".python-version",
        "release": "3.9",
-       "eolDate": "2025-10-31"
+       "newest": "3.9",
+       "open": false,
+       "supports": "3.9",
+       "eolDate": "2025-10-31",
+       "minEolDate": null
       }
      ],
+     "provides": [],
      "items": [
       {
        "ecosystem": "pypi",
@@ -24341,7 +24620,80 @@
        "urllib3",
        "2.4.0"
       ]
-     ]
+     ],
+     "graph": {
+      "requires": [
+       [],
+       [
+        6,
+        8
+       ],
+       [
+        11
+       ],
+       [
+        0,
+        8,
+        10,
+        12
+       ],
+       [],
+       [
+        2
+       ],
+       [],
+       [
+        4
+       ],
+       [],
+       [],
+       [],
+       [],
+       []
+      ],
+      "roots": [
+       1,
+       3,
+       5,
+       7,
+       9
+      ],
+      "ecosystems": [
+       "pypi"
+      ],
+      "impact": [
+       [
+        "pypi",
+        "fastapi",
+        5,
+        4
+       ],
+       [
+        "pypi",
+        "httpx",
+        3,
+        3
+       ],
+       [
+        "pypi",
+        "celery",
+        3,
+        2
+       ],
+       [
+        "pypi",
+        "pydantic",
+        2,
+        2
+       ],
+       [
+        "pypi",
+        "sqlalchemy",
+        1,
+        1
+       ]
+      ]
+     }
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -24517,6 +24869,7 @@
      "total": 0,
      "ecosystems": {},
      "runtimes": [],
+     "provides": [],
      "items": []
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
@@ -24943,7 +25296,8 @@
      "total": 0,
      "ecosystems": {},
      "truncated": false,
-     "items": []
+     "items": [],
+     "graph": null
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -25049,9 +25403,14 @@
        "version": "3.11",
        "source": ".python-version",
        "release": "3.11",
-       "eolDate": "2027-10-31"
+       "newest": "3.11",
+       "open": false,
+       "supports": "3.11",
+       "eolDate": "2027-10-31",
+       "minEolDate": null
       }
      ],
+     "provides": [],
      "items": [
       {
        "ecosystem": "pypi",
@@ -25585,7 +25944,86 @@
        "urllib3",
        "2.4.0"
       ]
-     ]
+     ],
+     "graph": {
+      "requires": [
+       [
+        2,
+        5,
+        13
+       ],
+       [
+        2,
+        8
+       ],
+       [
+        3,
+        8
+       ],
+       [],
+       [
+        0,
+        11
+       ],
+       [],
+       [
+        3
+       ],
+       [
+        10
+       ],
+       [],
+       [],
+       [],
+       [
+        12
+       ],
+       [],
+       []
+      ],
+      "roots": [
+       1,
+       4,
+       6,
+       7,
+       9
+      ],
+      "ecosystems": [
+       "pypi"
+      ],
+      "impact": [
+       [
+        "pypi",
+        "httpx",
+        9,
+        6
+       ],
+       [
+        "pypi",
+        "pydantic",
+        2,
+        2
+       ],
+       [
+        "pypi",
+        "apache-airflow",
+        4,
+        1
+       ],
+       [
+        "pypi",
+        "pandas",
+        2,
+        1
+       ],
+       [
+        "pypi",
+        "sqlalchemy",
+        1,
+        1
+       ]
+      ]
+     }
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -25787,6 +26225,7 @@
      "total": 0,
      "ecosystems": {},
      "runtimes": [],
+     "provides": [],
      "items": []
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
@@ -26069,7 +26508,8 @@
      "total": 0,
      "ecosystems": {},
      "truncated": false,
-     "items": []
+     "items": [],
+     "graph": null
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -26175,9 +26615,14 @@
        "version": "22",
        "source": ".nvmrc",
        "release": "22",
-       "eolDate": "2027-04-30"
+       "newest": "22",
+       "open": false,
+       "supports": "22",
+       "eolDate": "2027-04-30",
+       "minEolDate": null
       }
      ],
+     "provides": [],
      "items": [
       {
        "ecosystem": "npm",
@@ -26828,7 +27273,120 @@
        "typescript",
        "5.8.3"
       ]
-     ]
+     ],
+     "graph": {
+      "requires": [
+       [
+        1
+       ],
+       [
+        3,
+        5,
+        14
+       ],
+       [
+        3,
+        5
+       ],
+       [],
+       [],
+       [],
+       [
+        7,
+        18
+       ],
+       [
+        8
+       ],
+       [],
+       [
+        19,
+        20,
+        21
+       ],
+       [
+        12,
+        15
+       ],
+       [
+        20,
+        22
+       ],
+       [],
+       [
+        6,
+        15,
+        18
+       ],
+       [
+        21
+       ],
+       [],
+       [
+        7,
+        9,
+        12
+       ],
+       [
+        11
+       ],
+       [
+        22
+       ],
+       [],
+       [],
+       [],
+       [],
+       [
+        0,
+        2,
+        10,
+        11
+       ]
+      ],
+      "roots": [
+       4,
+       13,
+       16,
+       17,
+       23
+      ],
+      "ecosystems": [
+       "npm"
+      ],
+      "impact": [
+       [
+        "npm",
+        "typescript",
+        14,
+        8
+       ],
+       [
+        "npm",
+        "react",
+        8,
+        3
+       ],
+       [
+        "npm",
+        "next",
+        7,
+        3
+       ],
+       [
+        "npm",
+        "react-dom",
+        4,
+        1
+       ],
+       [
+        "npm",
+        "eslint",
+        1,
+        1
+       ]
+      ]
+     }
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -26982,6 +27540,7 @@
       "cargo": 4
      },
      "runtimes": [],
+     "provides": [],
      "items": [
       {
        "ecosystem": "cargo",
@@ -27503,7 +28062,66 @@
        "tokio",
        "1.45.7"
       ]
-     ]
+     ],
+     "graph": {
+      "requires": [
+       [],
+       [
+        0,
+        3,
+        5
+       ],
+       [],
+       [
+        4
+       ],
+       [],
+       [],
+       [],
+       [],
+       [],
+       [
+        0,
+        2,
+        8
+       ]
+      ],
+      "roots": [
+       1,
+       6,
+       7,
+       9
+      ],
+      "ecosystems": [
+       "cargo"
+      ],
+      "impact": [
+       [
+        "cargo",
+        "clap",
+        5,
+        4
+       ],
+       [
+        "cargo",
+        "tokio",
+        4,
+        3
+       ],
+       [
+        "cargo",
+        "reqwest",
+        1,
+        1
+       ],
+       [
+        "cargo",
+        "serde",
+        1,
+        1
+       ]
+      ]
+     }
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -27609,9 +28227,14 @@
        "version": "18",
        "source": ".nvmrc",
        "release": "18",
-       "eolDate": "2025-04-30"
+       "newest": "18",
+       "open": false,
+       "supports": "18",
+       "eolDate": "2025-04-30",
+       "minEolDate": null
       }
      ],
+     "provides": [],
      "items": [
       {
        "ecosystem": "npm",
@@ -28348,7 +28971,153 @@
        "zod",
        "3.25.0"
       ]
-     ]
+     ],
+     "graph": {
+      "requires": [
+       [
+        24
+       ],
+       [],
+       [
+        7,
+        8
+       ],
+       [
+        5
+       ],
+       [
+        25
+       ],
+       [
+        11
+       ],
+       [
+        2,
+        3,
+        14,
+        17
+       ],
+       [
+        17,
+        24
+       ],
+       [
+        15,
+        21
+       ],
+       [
+        10,
+        16
+       ],
+       [],
+       [],
+       [
+        13
+       ],
+       [
+        22
+       ],
+       [],
+       [],
+       [],
+       [],
+       [
+        9
+       ],
+       [],
+       [
+        12
+       ],
+       [],
+       [],
+       [],
+       [],
+       [],
+       [],
+       [
+        1,
+        4,
+        9,
+        23
+       ],
+       [
+        13
+       ],
+       [
+        10
+       ]
+      ],
+      "roots": [
+       0,
+       6,
+       18,
+       19,
+       20,
+       26,
+       27,
+       28,
+       29
+      ],
+      "ecosystems": [
+       "npm"
+      ],
+      "impact": [
+       [
+        "npm",
+        "eslint",
+        12,
+        11
+       ],
+       [
+        "npm",
+        "typescript",
+        8,
+        5
+       ],
+       [
+        "npm",
+        "recharts",
+        4,
+        2
+       ],
+       [
+        "npm",
+        "react",
+        4,
+        1
+       ],
+       [
+        "npm",
+        "vitest",
+        3,
+        1
+       ],
+       [
+        "npm",
+        "@tanstack/react-query",
+        2,
+        1
+       ],
+       [
+        "npm",
+        "zod",
+        2,
+        1
+       ],
+       [
+        "npm",
+        "react-dom",
+        1,
+        1
+       ],
+       [
+        "npm",
+        "tailwindcss",
+        1,
+        1
+       ]
+      ]
+     }
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -28550,6 +29319,7 @@
      "total": 0,
      "ecosystems": {},
      "runtimes": [],
+     "provides": [],
      "items": []
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
@@ -28854,7 +29624,8 @@
      "total": 0,
      "ecosystems": {},
      "truncated": false,
-     "items": []
+     "items": [],
+     "graph": null
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -28950,6 +29721,7 @@
      "total": 0,
      "ecosystems": {},
      "runtimes": [],
+     "provides": [],
      "items": []
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
@@ -29477,7 +30249,8 @@
      "total": 0,
      "ecosystems": {},
      "truncated": false,
-     "items": []
+     "items": [],
+     "graph": null
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -29583,9 +30356,14 @@
        "version": "16",
        "source": ".nvmrc",
        "release": "16",
-       "eolDate": "2023-09-11"
+       "newest": "16",
+       "open": false,
+       "supports": "16",
+       "eolDate": "2023-09-11",
+       "minEolDate": null
       }
      ],
+     "provides": [],
      "items": [
       {
        "ecosystem": "npm",
@@ -29921,7 +30699,8 @@
      "total": 0,
      "ecosystems": {},
      "truncated": false,
-     "items": []
+     "items": [],
+     "graph": null
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },
@@ -30024,12 +30803,17 @@
      "runtimes": [
       {
        "name": "python",
-       "version": ">=3.10",
-       "source": "pyproject.toml",
-       "release": "3.10",
-       "eolDate": "2026-10-31"
+       "version": "3.12",
+       "source": ".python-version",
+       "release": "3.12",
+       "newest": "3.12",
+       "open": false,
+       "supports": "3.12",
+       "eolDate": "2028-10-31",
+       "minEolDate": null
       }
      ],
+     "provides": [],
      "items": [
       {
        "ecosystem": "pypi",
@@ -30549,7 +31333,56 @@
        "urllib3",
        "2.4.0"
       ]
-     ]
+     ],
+     "graph": {
+      "requires": [
+       [
+        1,
+        4,
+        7,
+        9
+       ],
+       [
+        8
+       ],
+       [],
+       [
+        2
+       ],
+       [
+        6
+       ],
+       [
+        0,
+        8
+       ],
+       [],
+       [],
+       [],
+       []
+      ],
+      "roots": [
+       3,
+       5
+      ],
+      "ecosystems": [
+       "pypi"
+      ],
+      "impact": [
+       [
+        "pypi",
+        "pydantic",
+        8,
+        8
+       ],
+       [
+        "pypi",
+        "httpx",
+        2,
+        2
+       ]
+      ]
+     }
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },

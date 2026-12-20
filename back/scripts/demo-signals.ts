@@ -21,6 +21,8 @@ import { buildInbox, type PullState } from '../src/lib/signals/inbox';
 import { summarizeScorecard } from '../src/lib/signals/scorecard';
 import { summarizeFindings, type Finding } from '../src/lib/signals/vulnerabilities';
 import { buildPolicy, parsePolicyDocument, policyBaseline, runCustomChecks } from '../src/domain/policy';
+import type { LockedPackage } from '../src/lib/signals/lockfiles';
+import { buildGraph, directImpacts } from '../src/lib/signals/lockgraph';
 import { parseManifest, type Dependency, type RuntimeDecl } from '../src/lib/signals/manifests';
 import { dedupeRuntimes } from '../src/lib/signals/runtimes';
 import { summarizeAlerts, type SecurityAlert } from '../src/lib/signals/security';
@@ -196,7 +198,7 @@ function lockfile(repo: Row, tidy: number) {
   const declared = dependencies(repo.name);
   const files: Record<string, string> = { npm: 'package-lock.json', pypi: 'poetry.lock', go: 'go.sum', cargo: 'Cargo.lock' };
   // The least tidy repos never committed one.
-  if (declared.items.length === 0 || tidy < 0.25) return { lockfiles: [], total: 0, ecosystems: {}, truncated: false, items: [] };
+  if (declared.items.length === 0 || tidy < 0.25) return { lockfiles: [], total: 0, ecosystems: {}, truncated: false, items: [], graph: null };
   const rand = random(`${repo.name}:lock`);
   const rows = new Map<string, [string, string, string]>();
   const add = (ecosystem: string, name: string, version: string) => rows.set(`${ecosystem}\n${name}\n${version}`, [ecosystem, name, version]);
@@ -218,7 +220,27 @@ function lockfile(repo: Row, tidy: number) {
   const items = [...rows.values()].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]));
   const ecosystems: Record<string, number> = {};
   for (const [ecosystem] of items) ecosystems[ecosystem] = (ecosystems[ecosystem] ?? 0) + 1;
-  return { lockfiles: Object.keys(ecosystems).map((ecosystem) => files[ecosystem]), total: items.length, ecosystems, truncated: false, items };
+
+  // The tree: each package that came along is required by one or two of the ones before it. go.sum records none.
+  const wanted = new Set(declared.items.map((item) => `${item.ecosystem}\n${item.ecosystem === 'pypi' ? item.name.toLowerCase() : item.name}`));
+  const treeRand = random(`${repo.name}:tree`);
+  const packages: LockedPackage[] = items.map(([ecosystem, name, version]) => ({
+    ecosystem: ecosystem as LockedPackage['ecosystem'], name, version,
+    ...(ecosystem === 'go' ? {} : { requires: [], direct: wanted.has(`${ecosystem}\n${name}`) }),
+  }));
+  for (const ecosystem of Object.keys(ecosystems).filter((name) => name !== 'go')) {
+    const parents = packages.filter((pkg) => pkg.ecosystem === ecosystem && pkg.direct);
+    for (const pkg of packages.filter((candidate) => candidate.ecosystem === ecosystem && !candidate.direct)) {
+      const count = treeRand() < 0.3 ? 2 : 1;
+      for (let i = 0; i < count && parents.length > 0; i++) parents[Math.floor(treeRand() * parents.length)].requires!.push([pkg.name, pkg.version]);
+      parents.push(pkg);
+    }
+  }
+  const graph = buildGraph(packages, []);
+  return {
+    lockfiles: Object.keys(ecosystems).map((ecosystem) => files[ecosystem]), total: items.length, ecosystems, truncated: false, items,
+    graph: graph && { ...graph, impact: directImpacts(packages, graph) },
+  };
 }
 /** Published advisories for the older versions in TRANSITIVE: [ecosystem, name, version, id, CVE, severity, summary, fixed]. */
 const ADVISORIES: [string, string, string, string, string | null, Finding['severity'], string, string][] = [
@@ -309,7 +331,7 @@ function dependencies(name: string) {
   }
   const ecosystems: Record<string, number> = {};
   for (const item of items) ecosystems[item.ecosystem] = (ecosystems[item.ecosystem] ?? 0) + 1;
-  return { manifests: Object.keys(files), total: items.length, ecosystems, runtimes: dedupeRuntimes(runtimes), items };
+  return { manifests: Object.keys(files), total: items.length, ecosystems, runtimes: dedupeRuntimes(runtimes), provides: [], items };
 }
 
 function security(repo: Row) {

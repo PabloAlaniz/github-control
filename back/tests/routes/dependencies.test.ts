@@ -59,10 +59,10 @@ describe('dependencies', () => {
       expect(body.packages).toEqual([
         {
           ecosystem: 'npm', name: 'react', own: false, repo_count: 2, majors: ['17', '18'], divergent: true,
-          specs: ['^17.0.2', '^18.2.0'], resolved_versions: [], imports: null, latest: null,
+          specs: ['^17.0.2', '^18.2.0'], resolved_versions: [], imports: null, tree: null, latest: null,
           usages: [
-            { repo: 'acme/a', version: '^17.0.2', major: '17', scope: 'prod', manifest: 'package.json', resolved: [], imports: null, behind: null },
-            { repo: 'acme/b', version: '^18.2.0', major: '18', scope: 'prod', manifest: 'package.json', resolved: [], imports: null, behind: null },
+            { repo: 'acme/a', version: '^17.0.2', major: '17', scope: 'prod', manifest: 'package.json', resolved: [], imports: null, behind: null, tree: null },
+            { repo: 'acme/b', version: '^18.2.0', major: '18', scope: 'prod', manifest: 'package.json', resolved: [], imports: null, behind: null, tree: null },
           ],
         },
         expect.objectContaining({ name: 'vite', repo_count: 1, majors: [], divergent: false }),

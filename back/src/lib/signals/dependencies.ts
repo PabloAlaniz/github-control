@@ -1,4 +1,4 @@
-import type { SignalCollector } from './types';
+import type { SignalCollector, SignalContext } from './types';
 import { findManifests, parseManifest, pythonModulesAt, type Dependency, type ProvidedPackage, type RuntimeDecl } from './manifests';
 import { dedupeRuntimes } from './runtimes';
 
@@ -10,6 +10,23 @@ import { dedupeRuntimes } from './runtimes';
  * on them can be matched with their imports.
  */
 export const collectDependencies: SignalCollector = async (ctx) => {
+  const { manifests, items, runtimeDecls, provides } = await readManifests(ctx);
+
+  const ecosystems: Record<string, number> = {};
+  for (const item of items) ecosystems[item.ecosystem] = (ecosystems[item.ecosystem] ?? 0) + 1;
+
+  return {
+    manifests,
+    total: items.length,
+    ecosystems,
+    runtimes: dedupeRuntimes(runtimeDecls),
+    provides,
+    items,
+  };
+};
+
+/** What the repo's manifests declare. The files are read once per sync, whoever asks. */
+export async function readManifests(ctx: SignalContext) {
   const tree = await ctx.tree();
   const manifests = findManifests(tree);
   const items: Dependency[] = [];
@@ -27,16 +44,5 @@ export const collectDependencies: SignalCollector = async (ctx) => {
       if (modules.length > 0) provides.push({ ...parsed.project, modules });
     }
   }
-
-  const ecosystems: Record<string, number> = {};
-  for (const item of items) ecosystems[item.ecosystem] = (ecosystems[item.ecosystem] ?? 0) + 1;
-
-  return {
-    manifests,
-    total: items.length,
-    ecosystems,
-    runtimes: dedupeRuntimes(runtimeDecls),
-    provides,
-    items,
-  };
-};
+  return { manifests, items, runtimeDecls, provides };
+}

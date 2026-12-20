@@ -107,4 +107,104 @@ describe('dependencies with lockfiles', () => {
       expect((await get('/api/dependencies/vulnerabilities')).body).toMatchObject({ enabled: true, repos_checked: 0, total: 0, items: [] });
     });
   });
+
+  describe('the tree a dependency brings along', () => {
+    /**
+     * app asks for express, lodash and vitest:
+     * express → body-parser → debug → ms;  vitest → debug, chai;  lodash alone.
+     */
+    const items = [
+      ['npm', 'express', '4.18.2'], ['npm', 'body-parser', '1.20.1'], ['npm', 'debug', '4.3.4'], ['npm', 'ms', '2.1.3'],
+      ['npm', 'lodash', '4.17.21'], ['npm', 'vitest', '3.2.4'], ['npm', 'chai', '5.1.0'],
+    ];
+    const graph = {
+      ecosystems: ['npm'], roots: [0, 4, 5], requires: [[1], [2], [3], [], [], [2, 6], []],
+      impact: [['npm', 'express', 4, 2], ['npm', 'vitest', 4, 2], ['npm', 'lodash', 1, 1]],
+    };
+    const found = (id: string, name: string, version: string) => ({ id, aliases: [], ecosystem: 'npm', name, version, severity: 'high', summary: '', fixed: null, url: '' });
+
+    beforeEach(async () => {
+      await storage.signals.upsertSignal('acme/api', 'dependencies', {
+        items: [dep('npm', 'express', '^4.18.0'), dep('npm', 'lodash', '^4.17.0'), { ...dep('npm', 'lodash', '^4.17.0'), manifest: 'web/package.json' }, dep('npm', 'vitest', '^3.0.0')],
+      });
+      await storage.signals.upsertSignal('acme/api', 'lockfile', { total: 7, truncated: false, items, graph });
+      await storage.signals.upsertSignal('acme/api', 'vulnerabilities', { enabled: true, items: [found('GHSA-body', 'body-parser', '1.20.1'), found('GHSA-ms', 'ms', '2.1.3')] });
+      // Another repo with the same dependency and its own tree; one without a tree at all.
+      await storage.signals.upsertSignal('acme/web', 'dependencies', { items: [dep('npm', 'express', '^4.18.0'), dep('npm', 'react', '^19.0.0')] });
+      await storage.signals.upsertSignal('acme/web', 'lockfile', { total: 1, items: [['npm', 'express', '4.18.2']], graph: { ecosystems: ['npm'], roots: [0], requires: [[]], impact: [['npm', 'express', 30, 12]] } });
+    });
+
+    it('says in the inventory what each dependency brings into each repo, and what removing it would take off', async () => {
+      const { body } = await get('/api/dependencies');
+      const pkg = (name: string) => body.packages.find((candidate: any) => candidate.name === name);
+
+      expect(pkg('express').usages.map((usage: any) => [usage.repo, usage.tree])).toEqual([
+        ['acme/api', { brings: 4, exclusive: 2 }], ['acme/web', { brings: 30, exclusive: 12 }],
+      ]);
+      expect(pkg('express').tree).toEqual({ exclusive: 14, repos: 2 });
+      // Declared in two manifests of one repo: counted once.
+      expect(pkg('lodash').tree).toEqual({ exclusive: 1, repos: 1 });
+      // Asked for by a repo whose lockfile does not pin it: nothing is known.
+      expect(pkg('react')).toMatchObject({ tree: null, usages: [expect.objectContaining({ tree: null })] });
+    });
+
+    it('simulates removing a dependency: what leaves the tree, and the vulnerabilities that leave with it', async () => {
+      const { status, body } = await get('/api/dependencies/removal?repo=acme/api&package=express');
+
+      expect(status).toBe(200);
+      expect(body).toEqual({
+        repo: 'acme/api', available: true, packages: [{ name: 'express', status: 'direct' }],
+        tree: 7, remaining: 5,
+        // debug and ms stay: vitest requires them too.
+        removed: [{ ecosystem: 'npm', name: 'express', version: '4.18.2' }, { ecosystem: 'npm', name: 'body-parser', version: '1.20.1' }],
+        vulnerabilities: [{ id: 'GHSA-body', ecosystem: 'npm', name: 'body-parser', version: '1.20.1', severity: 'high' }],
+        truncated: false,
+      });
+    });
+
+    it('simulates removing several at once, which takes what they share', async () => {
+      const { body } = await get('/api/dependencies/removal?repo=acme/api&package=express&package=vitest&package=express');
+
+      expect(body.packages).toEqual([{ name: 'express', status: 'direct' }, { name: 'vitest', status: 'direct' }]);
+      expect(body.removed.map((pkg: any) => pkg.name)).toEqual(['express', 'body-parser', 'debug', 'ms', 'vitest', 'chai']);
+      expect(body.remaining).toBe(1);
+      expect(body.vulnerabilities.map((finding: any) => finding.id)).toEqual(['GHSA-body', 'GHSA-ms']);
+    });
+
+    it('removes nothing for a package the project does not ask for itself, and says what it is', async () => {
+      const { body } = await get('/api/dependencies/removal?repo=acme/api&package=debug&package=nowhere');
+
+      expect(body.packages).toEqual([{ name: 'debug', status: 'transitive' }, { name: 'nowhere', status: 'absent' }]);
+      expect(body).toMatchObject({ available: true, tree: 7, remaining: 7, removed: [], vulnerabilities: [] });
+    });
+
+    it('says so when the repo has no tree to simulate on', async () => {
+      // acme/old has a lockfile signal from before trees were kept; acme/none was never synced.
+      for (const repo of ['acme/old', 'acme/none']) {
+        expect((await get(`/api/dependencies/removal?repo=${repo}&package=lodash`)).body).toEqual({
+          repo, available: false, packages: [{ name: 'lodash', status: 'absent' }], tree: 0, remaining: 0, removed: [], vulnerabilities: [], truncated: false,
+        });
+      }
+    });
+
+    it('asks for a repo and at least one package, and requires authentication', async () => {
+      expect((await get('/api/dependencies/removal?package=express')).status).toBe(400);
+      expect((await get('/api/dependencies/removal?repo=not-a-repo&package=express')).status).toBe(400);
+      expect((await get('/api/dependencies/removal?repo=acme/api')).status).toBe(400);
+      expect((await get(`/api/dependencies/removal?repo=acme/api&package=${'x'.repeat(201)}`)).status).toBe(400);
+      expect((await app.request('/api/dependencies/removal?repo=acme/api&package=express', {}, env)).status).toBe(401);
+    });
+
+    it('keeps the tree out of the signals of a repo and of the repo list', async () => {
+      const detail = (await get('/api/repos/acme/api/signals')).body.signals.lockfile;
+      expect(detail.items).toHaveLength(7);
+      expect(detail.graph).toBeUndefined();
+
+      const { body } = await get('/api/repos');
+      const listed = body.find((repo: any) => repo.full_name === 'acme/api');
+      expect(listed.signals.lockfile).toMatchObject({ total: 7 });
+      expect(listed.signals.lockfile.graph).toBeUndefined();
+      expect(listed.signals.lockfile.items).toBeUndefined();
+    });
+  });
 });
