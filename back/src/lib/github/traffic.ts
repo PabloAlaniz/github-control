@@ -9,9 +9,26 @@ export interface RepoTraffic {
   paths: TrafficSource[];
 }
 
+/** GitHub refused because of its API rate limit, not because of access. */
+export class TrafficRateLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TrafficRateLimitError';
+  }
+}
+
+/** A 403 can mean either; the rate limit says so in its headers or message. */
+function isRateLimit(error: any): boolean {
+  if (error?.status === 429) return true;
+  if (error?.status !== 403) return false;
+  return error.response?.headers?.['x-ratelimit-remaining'] === '0' || /rate limit/i.test(error.message ?? '');
+}
+
 /**
  * Fetches the traffic GitHub currently has for a repo. Returns null when the
  * token cannot see it: traffic requires push access to the repository.
+ * Throws TrafficRateLimitError when GitHub is rate limiting, so that is not
+ * mistaken for a repo without access.
  */
 export async function getRepoTraffic(env: AppConfig, owner: string, repo: string): Promise<RepoTraffic | null> {
   const octokit = getOctokit(env);
@@ -38,6 +55,7 @@ export async function getRepoTraffic(env: AppConfig, owner: string, repo: string
       paths: paths.data.map((p) => ({ label: p.path, title: p.title, hits: p.count, uniques: p.uniques })),
     };
   } catch (error: any) {
+    if (isRateLimit(error)) throw new TrafficRateLimitError(error.message);
     if (error.status === 403 || error.status === 404) return null;
     throw error;
   }

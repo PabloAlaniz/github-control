@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { serviceContext, type HttpEnv } from '../http/context';
 import { buildTrafficHistory, syncRepoTraffic } from '../services/traffic.service';
+import { TrafficRateLimitError } from '../lib/github/traffic';
 import { parseJson } from '../http/parse-json';
 import { TrafficSummaryQuerySchema } from '../schemas/metrics';
 
@@ -72,6 +73,9 @@ trafficRoutes.post('/repo/:owner/:repo/sync', async (c) => {
     }
     return c.json({ success: true });
   } catch (error: any) {
+    if (error instanceof TrafficRateLimitError) {
+      return c.json({ error: 'GitHub is rate limiting the API right now. Try again later.' }, 429);
+    }
     return c.json({ error: `Traffic sync failed: ${error.message}` }, 500);
   }
 });
