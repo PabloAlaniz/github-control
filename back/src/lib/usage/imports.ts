@@ -24,9 +24,10 @@ export function importReaderOf(language: string): ImportReader | null {
 
 /** Tests and their helpers, by path: what they import says little about what the product needs. */
 export function isTestPath(path: string): boolean {
-  return /(^|\/)(tests?|__tests__|__mocks__|spec|specs|e2e|cypress|playwright)\//i.test(path)
+  return /(^|\/)(tests?|testing|__tests__|__mocks__|__fixtures__|fixtures|spec|specs|e2e|cypress|playwright)\//i.test(path)
     || /\.(test|spec|stories)\.[a-z]+$/i.test(path)
-    || /(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/i.test(path);
+    || /(^|\/)(test_[^/]*|[^/]*_test|tests?|conftest)\.py$/i.test(path)
+    || /(^|\/)(setup-?tests?|(jest|vitest)\.setup)\.[a-z]+$/i.test(path);
 }
 
 const JS_PATTERNS = [

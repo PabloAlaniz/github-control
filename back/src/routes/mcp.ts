@@ -150,7 +150,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'list_dependencies',
-    description: 'Which repositories use each package and at what version, where major versions diverge, and runtimes past their end of life.',
+    description: 'Which repositories use each package and at what version, where major versions diverge, how many source files import it (imports.kind says whether the product imports it, only its tests do, it is tooling nobody imports, or nothing does: "none" marks a possible leftover), and runtimes past their end of life.',
     readOnly: true,
     inputSchema: {
       type: 'object',

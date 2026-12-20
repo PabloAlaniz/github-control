@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { extractImports, importReaderOf, isTestPath, packageOfSpecifier } from '@back/lib/usage/imports';
-import { indexUsage, moduleMap, pypiModules, type UsageRow } from '@back/lib/usage/resolve';
+import { importKind, indexUsage, isToolPackage, moduleMap, pypiModules, type UsageRow } from '@back/lib/usage/resolve';
 
 describe('reading imports', () => {
   it('reads JavaScript and TypeScript imports, whatever their form', () => {
@@ -64,7 +64,11 @@ from .models import User
     for (const path of ['tests/a.py', 'src/__tests__/a.ts', 'src/a.test.tsx', 'e2e/login.ts', 'app/test_api.py', 'app/api_test.py', 'conftest.py', 'src/Button.stories.tsx']) {
       expect(isTestPath(path), path).toBe(true);
     }
-    for (const path of ['src/a.ts', 'app/contest.py', 'src/latest/a.ts', 'attest.py']) {
+    // What a Django app, a `testing` package and a test runner's setup file hold are tests too.
+    for (const path of ['app/tests.py', 'test.py', 'src/testing/helpers.py', 'web/fixtures/users.ts', 'src/setupTests.js', 'vitest.setup.ts']) {
+      expect(isTestPath(path), path).toBe(true);
+    }
+    for (const path of ['src/a.ts', 'app/contest.py', 'src/latest/a.ts', 'attest.py', 'src/protests.py', 'scripts/smoke.py', 'src/setup.ts']) {
       expect(isTestPath(path), path).toBe(false);
     }
   });
@@ -123,5 +127,29 @@ describe('matching imports with declared packages', () => {
     expect(known.get('acme-core')).toEqual(['acme', 'acme_ext']);
     const told = indexUsage([['pypi', 'acme', 3, 4, 0], ['pypi', 'acme.core', 3, 4, 0], ['pypi', 'acme_ext', 1, 1, 1]], known);
     expect(told('pypi', 'acme_core')).toEqual({ files: 4, sites: 5, test_files: 1 });
+  });
+
+  it('knows the packages that are run or configured, not imported', () => {
+    const tools = (ecosystem: string, names: string[]) => names.filter((name) => isToolPackage(ecosystem, name));
+    expect(tools('npm', [
+      '@types/react', 'typescript', 'eslint', 'eslint-config-next', '@typescript-eslint/parser', 'prettier-plugin-tailwindcss',
+      'css-loader', '@vitejs/plugin-react', '@babel/preset-env', 'babel-jest', 'wrangler', '@angular/cli', 'tailwindcss',
+      'react', 'dataloader', 'clipboard', 'commander', '@acme/ui', 'lodash',
+    ])).toEqual([
+      '@types/react', 'typescript', 'eslint', 'eslint-config-next', '@typescript-eslint/parser', 'prettier-plugin-tailwindcss',
+      'css-loader', '@vitejs/plugin-react', '@babel/preset-env', 'babel-jest', 'wrangler', '@angular/cli', 'tailwindcss',
+    ]);
+    expect(tools('pypi', [
+      'ruff', 'pytest-cov', 'types-requests', 'pandas-stubs', 'Psycopg2_Binary', 'gunicorn', 'python-multipart', 'pre_commit',
+      'pytest', 'requests', 'fastapi', 'rufflike',
+    ])).toEqual(['ruff', 'pytest-cov', 'types-requests', 'pandas-stubs', 'Psycopg2_Binary', 'gunicorn', 'python-multipart', 'pre_commit']);
+    expect(isToolPackage('cargo', 'clippy')).toBe(false);
+  });
+
+  it('reads the imports found as product code, tests only, tooling or nothing', () => {
+    expect(importKind({ files: 2, sites: 2, test_files: 9 }, true)).toBe('code');
+    expect(importKind({ files: 0, sites: 0, test_files: 9 }, true)).toBe('tests');
+    expect(importKind({ files: 0, sites: 0, test_files: 0 }, true)).toBe('tool');
+    expect(importKind({ files: 0, sites: 0, test_files: 0 }, false)).toBe('none');
   });
 });

@@ -166,13 +166,45 @@ describe('dependencies', () => {
       const { packages } = await (await request('/api/dependencies')).json();
       const byName = Object.fromEntries(packages.map((pkg: any) => [pkg.name, pkg]));
 
-      expect(byName.react.imports).toEqual({ files: 30, sites: 41, test_files: 8, repos_read: 1 });
+      expect(byName.react.imports).toEqual({ files: 30, sites: 41, test_files: 8, kind: 'code', repos_read: 1, unused_repos: 0 });
       expect(byName.react.usages.map((u: any) => [u.repo, u.imports])).toEqual([
-        ['acme/a', { files: 30, sites: 41, test_files: 8 }], ['acme/a', { files: 30, sites: 41, test_files: 8 }], ['acme/b', null],
+        ['acme/a', { files: 30, sites: 41, test_files: 8, kind: 'code' }], ['acme/a', { files: 30, sites: 41, test_files: 8, kind: 'code' }], ['acme/b', null],
       ]);
-      expect(byName['left-pad'].imports).toEqual({ files: 0, sites: 0, test_files: 0, repos_read: 1 });
-      expect(byName.pyyaml.imports).toEqual({ files: 1, sites: 1, test_files: 0, repos_read: 1 });
+      expect(byName['left-pad'].imports).toEqual({ files: 0, sites: 0, test_files: 0, kind: 'none', repos_read: 1, unused_repos: 1 });
+      expect(byName.pyyaml.imports).toEqual({ files: 1, sites: 1, test_files: 0, kind: 'code', repos_read: 1, unused_repos: 0 });
       expect(byName['not-declared']).toBeUndefined();
+    });
+
+    it('tells a package nothing imports from one only the tests import and from tooling nobody imports', async () => {
+      const pypi = (name: string, scope = 'prod') => ({ ...item(name, '>=1', '1', scope), ecosystem: 'pypi', manifest: 'pyproject.toml' });
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [
+        item('msw', '^2.0.0', '2'), item('typescript', '^5.0.0', '5'), item('@types/node', '^22.0.0', '22'), item('eslint-plugin-react', '^7.0.0', '7'),
+        item('leftover', '^1.0.0', '1'), item('dev-leftover', '^1.0.0', '1', 'dev'),
+        // Declared twice in the repo: a production declaration is enough to expect imports.
+        item('both', '^1.0.0', '1', 'dev'), { ...item('both', '^1.0.0', '1'), manifest: 'web/package.json' },
+        pypi('pytest', 'dev'), pypi('gunicorn'), pypi('Psycopg2_Binary'), pypi('requests'),
+      ] });
+      await storage.signals.upsertSignal('acme/a', 'usage', { items: [['npm', 'msw', 0, 0, 6], ['pypi', 'pytest', 0, 0, 40]] });
+      // Elsewhere the same package is imported: the total says so, and still counts the repo that does not.
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [item('leftover', '^1.0.0', '1'), item('typescript', '^5.0.0', '5')] });
+      await storage.signals.upsertSignal('acme/b', 'usage', { items: [['npm', 'leftover', 3, 3, 0], ['npm', 'typescript', 1, 1, 0]] });
+
+      const { packages } = await buildDependencyInventory({ config: env, storage });
+      const kinds = Object.fromEntries(packages.map((pkg) => [pkg.name, [pkg.imports?.kind, pkg.imports?.unused_repos, ...pkg.usages.map((usage) => usage.imports?.kind)]]));
+
+      expect(kinds).toEqual({
+        msw: ['tests', 0, 'tests'],
+        typescript: ['code', 0, 'tool', 'code'],
+        '@types/node': ['tool', 0, 'tool'],
+        'eslint-plugin-react': ['tool', 0, 'tool'],
+        leftover: ['code', 1, 'none', 'code'],
+        'dev-leftover': ['tool', 0, 'tool'],
+        both: ['none', 1, 'none', 'none'],
+        pytest: ['tests', 0, 'tests'],
+        gunicorn: ['tool', 0, 'tool'],
+        'psycopg2-binary': ['tool', 0, 'tool'],
+        requests: ['none', 1, 'none'],
+      });
     });
 
     it('matches a Python package imported under another name, as the repo that publishes it or the policy says', async () => {

@@ -340,6 +340,50 @@ describe('DependenciesPage', () => {
         expect(screen.getByText('vitest')).toBeInTheDocument();
     });
 
+    it('tells apart what only tests import, tooling nobody imports and what nothing imports', async () => {
+        const [react, fastapi, vitest] = payload.packages;
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            packages: [
+                {
+                    ...react, imports: { files: 40, sites: 55, test_files: 0, kind: 'code', repos_read: 2, unused_repos: 1 },
+                    usages: [
+                        { ...react.usages[0], imports: { files: 40, sites: 55, test_files: 0, kind: 'code' } },
+                        { ...react.usages[0], repo: 'acme/stale', imports: { files: 0, sites: 0, test_files: 0, kind: 'none' } },
+                    ],
+                },
+                { ...fastapi, imports: { files: 0, sites: 0, test_files: 9, kind: 'tests', repos_read: 1, unused_repos: 0 } },
+                { ...vitest, imports: { files: 0, sites: 0, test_files: 0, kind: 'tool', repos_read: 1, unused_repos: 0 } },
+                { ...vitest, name: 'left-pad', imports: { files: 0, sites: 0, test_files: 0, kind: 'none', repos_read: 1, unused_repos: 1 } },
+            ],
+        }));
+        render(<DependenciesPage />);
+        await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+
+        expect(screen.getByText('tests only')).toHaveAttribute('title', 'Imported in 9 files of tests, and nowhere else · read in 1 repo');
+        expect(screen.getByText('tooling').title).toMatch(/as expected/);
+        expect(screen.getByText('none found').title).toMatch(/may be a leftover/);
+        expect(screen.getByText('unused in 1')).toHaveAttribute('title', 'Declared and imported nowhere in 1 repo');
+
+        fireEvent.click(screen.getByText('react'));
+        expect(screen.getByText('imported in 40 files')).toBeInTheDocument();
+        expect(screen.getByText('no imports found')).toBeInTheDocument();
+
+        // Neither filter is after tests or tooling.
+        fireEvent.click(screen.getByLabelText('Not imported in some repo'));
+        expect(screen.getByText('react')).toBeInTheDocument();
+        expect(screen.getByText('left-pad')).toBeInTheDocument();
+        expect(screen.queryByText('fastapi')).not.toBeInTheDocument();
+        expect(screen.queryByText('vitest')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByLabelText('Not imported in some repo'));
+        fireEvent.click(screen.getByLabelText('Imported in 2 files or fewer'));
+        expect(screen.queryByText('react')).not.toBeInTheDocument();
+        expect(screen.getByText('left-pad')).toBeInTheDocument();
+        expect(screen.queryByText('fastapi')).not.toBeInTheDocument();
+        expect(screen.queryByText('vitest')).not.toBeInTheDocument();
+    });
+
     it('offers no import filter while no repo had its files read', async () => {
         render(<DependenciesPage />);
         await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());

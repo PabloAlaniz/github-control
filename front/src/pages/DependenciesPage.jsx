@@ -318,14 +318,60 @@ function Vulnerabilities() {
 const behindOf = (pkg) => Math.max(0, ...pkg.usages.map(u => u.behind ?? 0));
 
 const files = (count) => `${count} file${count === 1 ? '' : 's'}`;
+const repos = (count) => `${count} repo${count === 1 ? '' : 's'}`;
+
+/** What the imports found say: the product imports it, only tests do, it is tooling nobody imports, or nothing does. */
+const importKind = (imports) => imports.kind ?? (imports.files > 0 ? 'code' : imports.test_files > 0 ? 'tests' : 'none');
+
+const NOT_IMPORTED = {
+    tool: 'No imports found, as expected of a command, a plugin, types, a driver or a development-only dependency',
+    none: 'Declared, and imported nowhere in the files read: it may be a leftover, or loaded in a way imports do not show',
+};
 
 /** "12 files", with what is behind the number on hover. */
 function importsTitle(imports) {
-    const parts = [`${imports.sites} import statement${imports.sites === 1 ? '' : 's'}`];
-    if (imports.test_files > 0) parts.push(`${files(imports.test_files)} more in tests`);
-    if (imports.repos_read) parts.push(`read in ${imports.repos_read} repo${imports.repos_read === 1 ? '' : 's'}`);
+    const kind = importKind(imports);
+    if (kind === 'tool' || kind === 'none') return NOT_IMPORTED[kind];
+    const parts = kind === 'tests'
+        ? [`Imported in ${files(imports.test_files)} of tests, and nowhere else`]
+        : [`${imports.sites} import statement${imports.sites === 1 ? '' : 's'}`];
+    if (kind === 'code' && imports.test_files > 0) parts.push(`${files(imports.test_files)} more in tests`);
+    if (imports.repos_read) parts.push(`read in ${repos(imports.repos_read)}`);
     return parts.join(' · ');
 }
+
+/** The cell of the packages table: how much the repos import it, or why finding nothing is or is not a surprise. */
+function ImportsCell({ imports }) {
+    const kind = importKind(imports);
+    return (
+        <span className="inline-flex flex-wrap items-center justify-end gap-1">
+            <span title={importsTitle(imports)} className={kind === 'none' ? 'text-amber-700' : kind === 'code' ? undefined : 'text-gray-500'}>
+                {{ code: files(imports.files), tests: 'tests only', tool: 'tooling', none: 'none found' }[kind]}
+            </span>
+            {kind !== 'none' && imports.unused_repos > 0 && (
+                <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700" title={`Declared and imported nowhere in ${repos(imports.unused_repos)}`}>
+                    unused in {imports.unused_repos}
+                </span>
+            )}
+        </span>
+    );
+}
+
+const USAGE_IMPORTS = {
+    code: (imports) => `imported in ${files(imports.files)}`,
+    tests: (imports) => `imported only in tests (${files(imports.test_files)})`,
+    tool: () => 'not imported (tooling)',
+    none: () => 'no imports found',
+};
+
+/** Few files of the product import it, or none does: tests and tooling are not what the filter is after. */
+const isRarelyImported = (imports) => {
+    const kind = importKind(imports);
+    return kind === 'none' || (kind === 'code' && imports.files <= RARELY_IMPORTED);
+};
+
+/** Some repo declares it and imports it nowhere, tooling aside. */
+const isUnusedSomewhere = (imports) => (imports.unused_repos ?? (importKind(imports) === 'none' ? 1 : 0)) > 0;
 
 function PackageRow({ pkg, open, onToggle }) {
     return (
@@ -355,7 +401,7 @@ function PackageRow({ pkg, open, onToggle }) {
                 </td>
                 <td className="px-4 py-2 text-right tabular-nums text-gray-700">
                     {pkg.imports
-                        ? <span title={importsTitle(pkg.imports)}>{pkg.imports.files + pkg.imports.test_files === 0 ? <span className="text-gray-500">none found</span> : files(pkg.imports.files)}</span>
+                        ? <ImportsCell imports={pkg.imports} />
                         : <span className="text-gray-400" title="Source files not read yet, or imports are not read for this ecosystem">-</span>}
                 </td>
                 <td className="px-4 py-2">
@@ -386,8 +432,8 @@ function PackageRow({ pkg, open, onToggle }) {
                                     <span className="text-gray-400">{u.scope} · {u.manifest}</span>
                                     {u.behind > 0 && <span className="text-amber-700">{u.behind} major{u.behind === 1 ? '' : 's'} behind</span>}
                                     {u.imports && (
-                                        <span className="text-gray-500" title={importsTitle(u.imports)}>
-                                            {u.imports.files + u.imports.test_files === 0 ? 'no imports found' : `imported in ${files(u.imports.files)}`}
+                                        <span className={importKind(u.imports) === 'none' ? 'text-amber-700' : 'text-gray-500'} title={importsTitle(u.imports)}>
+                                            {USAGE_IMPORTS[importKind(u.imports)](u.imports)}
                                         </span>
                                     )}
                                 </li>
@@ -410,6 +456,7 @@ export function DependenciesPage() {
     const [divergentOnly, setDivergentOnly] = useState(false);
     const [ownOnly, setOwnOnly] = useState(false);
     const [rarelyOnly, setRarelyOnly] = useState(false);
+    const [unusedOnly, setUnusedOnly] = useState(false);
     const [behindOnly, setBehindOnly] = useState(false);
     const [openRows, setOpenRows] = useState(new Set());
 
@@ -438,11 +485,12 @@ export function DependenciesPage() {
             (!sharedOnly || p.repo_count > 1) &&
             (!divergentOnly || p.divergent) &&
             (!ownOnly || p.own) &&
-            (!rarelyOnly || (p.imports && p.imports.files <= RARELY_IMPORTED)) &&
+            (!rarelyOnly || (p.imports && isRarelyImported(p.imports))) &&
+            (!unusedOnly || (p.imports && isUnusedSomewhere(p.imports))) &&
             (!behindOnly || (p.latest && (behindOf(p) > 0 || p.latest.deprecated)))
         );
         return fuzzyFilter(base, search, p => p.name);
-    }, [packages, search, ecosystem, sharedOnly, divergentOnly, ownOnly, rarelyOnly, behindOnly]);
+    }, [packages, search, ecosystem, sharedOnly, divergentOnly, ownOnly, rarelyOnly, unusedOnly, behindOnly]);
 
     if (error) return <ErrorState variant="page" message={error} onRetry={load} />;
 
@@ -507,6 +555,7 @@ export function DependenciesPage() {
                             <Checkbox label="Divergent majors only" checked={divergentOnly} onChange={(e) => setDivergentOnly(e.target.checked)} />
                             {hasOwn && <Checkbox label="Own packages only" checked={ownOnly} onChange={(e) => setOwnOnly(e.target.checked)} />}
                             {hasImports && <Checkbox label={`Imported in ${RARELY_IMPORTED} files or fewer`} checked={rarelyOnly} onChange={(e) => setRarelyOnly(e.target.checked)} />}
+                            {hasImports && <Checkbox label="Not imported in some repo" checked={unusedOnly} onChange={(e) => setUnusedOnly(e.target.checked)} />}
                             {hasLatest && <Checkbox label="Behind or deprecated" checked={behindOnly} onChange={(e) => setBehindOnly(e.target.checked)} />}
                             <span className="ml-auto text-xs text-gray-500 tabular-nums">
                                 {filtered.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${filtered.length}` : `${filtered.length} packages`}
@@ -520,7 +569,7 @@ export function DependenciesPage() {
                                     <th className="px-4 py-2 text-right font-semibold">Repos</th>
                                     <th className="px-4 py-2 text-left font-semibold">Major versions</th>
                                     <th className="px-4 py-2 text-right font-semibold" title="Distinct versions pinned in lockfiles">Pinned versions</th>
-                                    <th className="px-4 py-2 text-right font-semibold" title="Source files that import it, tests aside, in the repos whose files were read (JavaScript, TypeScript and Python)">Imported in</th>
+                                    <th className="px-4 py-2 text-right font-semibold" title="Source files that import it, tests aside, in the repos whose files were read (JavaScript, TypeScript and Python). Tooling is not expected to be imported.">Imported in</th>
                                     <th className="px-4 py-2 text-left font-semibold" title="What npm or PyPI serves by default, as of the last sync">Latest</th>
                                 </tr>
                             </thead>

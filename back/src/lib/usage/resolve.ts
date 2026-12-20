@@ -107,3 +107,48 @@ export function indexUsage(rows: UsageRow[], known?: ModuleMap): (ecosystem: str
     return total;
   };
 }
+
+/**
+ * What the imports found say of a declared package: imported by the product's
+ * code, only by its tests, not imported the way tooling never is, or not
+ * imported at all (the one worth a look before removing it).
+ */
+export type ImportKind = 'code' | 'tests' | 'tool' | 'none';
+
+/** npm packages that are run, or loaded by a tool from its configuration, and not imported. */
+const NPM_TOOLS = [
+  /^@types\//, /^(typescript|tslib|tsx|ts-node|ts-jest|nodemon|concurrently|rimraf|cross-env|husky|lint-staged|wrangler|turbo|nx|lerna)$/,
+  /^(@[^/]+\/)?(eslint|prettier|stylelint|babel|webpack|rollup|postcss|tailwindcss|jest|vitest|vite|esbuild|parcel)([-/]|$)/,
+  /^(@eslint|@typescript-eslint|@babel|@tailwindcss|@vitest|@rollup|@swc|@commitlint|@changesets)\//,
+  /^(autoprefixer|sass|less|mocha|nyc|c8|cypress|playwright|npm-run-all2?|patch-package|standard|xo|oxlint|biome|@biomejs\/biome)$/,
+  /(^|[-/])(plugin|preset|loader|cli)(-|$)/,
+];
+
+/** PyPI packages (normalized names) that are run, or loaded by name at run time, and not imported. */
+const PYPI_TOOLS = [
+  /^types-/, /-stubs$/, /^(pytest|flake8|pylint|mypy|sphinx|sphinxcontrib|mkdocs|hatch|poetry|flit|tox|nox)-/,
+  /^(ruff|black|isort|flake8|pylint|mypy|pyright|bandit|autopep8|yapf|pre-commit|tox|nox|coverage|sphinx|mkdocs)$/,
+  /^(setuptools|setuptools-scm|wheel|build|twine|pip|pip-tools|hatchling|hatch|poetry|poetry-core|flit|flit-core|uv)$/,
+  /^(gunicorn|uvicorn|hypercorn|daphne|uwsgi|uvloop|httptools|watchfiles|websockets|greenlet)$/,
+  /^(psycopg2|psycopg2-binary|psycopg|psycopg-binary|asyncpg|aiosqlite|pymysql|mysqlclient|aiomysql|cx-oracle|oracledb|pyodbc)$/,
+  /^(python-multipart|email-validator|cryptography|bcrypt|argon2-cffi|orjson|ujson|lxml|html5lib|openpyxl|xlrd|pyarrow|tzdata)$/,
+];
+
+/**
+ * Whether a package is of the kind that is not imported: a command, a plugin
+ * or a preset named in a configuration file, types, a database driver or an
+ * optional backend another package loads by name. A list of names, so it
+ * misses the ones nobody thought of.
+ */
+export function isToolPackage(ecosystem: string, name: string): boolean {
+  if (ecosystem === 'npm') return NPM_TOOLS.some((pattern) => pattern.test(name));
+  if (ecosystem === 'pypi') return PYPI_TOOLS.some((pattern) => pattern.test(normalizePypi(name)));
+  return false;
+}
+
+/** `tool` is whether nobody expects the package to be imported: its kind, or a declaration for development only. */
+export function importKind(imports: PackageImports, tool: boolean): ImportKind {
+  if (imports.files > 0) return 'code';
+  if (imports.test_files > 0) return 'tests';
+  return tool ? 'tool' : 'none';
+}

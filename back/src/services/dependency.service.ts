@@ -4,12 +4,15 @@ import { globToRegExp, resolvePolicy } from '../domain/policy';
 import { majorOf } from '../lib/signals/manifests';
 import { runtimeRelease } from '../lib/signals/runtimes';
 import { compareVersions } from '../lib/signals/vulnerabilities';
-import { indexUsage, moduleMap, type ModuleMap, type PackageImports, type UsageRow } from '../lib/usage/resolve';
+import { importKind, indexUsage, isToolPackage, moduleMap, type ImportKind, type ModuleMap, type PackageImports, type UsageRow } from '../lib/usage/resolve';
 
 interface Usage {
   repo: string; version: string; major: string | null; scope: string; manifest: string; resolved: string[];
-  /** What the repo's code imports of it. Null when its files were not read yet, or the ecosystem's imports are not read. */
-  imports: PackageImports | null;
+  /**
+   * What the repo's code imports of it, and what that says (`kind`): the product imports it, only its tests do,
+   * it is tooling nobody imports, or nothing does. Null when its files were not read yet, or the ecosystem's imports are not read.
+   */
+  imports: (PackageImports & { kind: ImportKind }) | null;
   /** Major versions behind the registry's latest. Null when that is not known. */
   behind: number | null;
 }
@@ -71,7 +74,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
         repo: record.full_name, version: item.version, major: item.major ?? null,
         scope: item.scope, manifest: item.manifest,
         resolved: resolved.get(`${record.full_name}\n${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`) ?? [],
-        imports: importsOf.get(record.full_name)?.(item.ecosystem, item.name) ?? null,
+        imports: withKind(importsOf.get(record.full_name)?.(item.ecosystem, item.name) ?? null),
       });
       packages.set(key, entry);
     }
@@ -89,6 +92,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
     },
     packages: [...packages.values()]
       .map((pkg) => {
+        classifyImports(pkg.ecosystem, pkg.name, pkg.usages);
         const majors = [...new Set(pkg.usages.map((u) => u.major).filter((m): m is string => !!m))].sort();
         return {
           ecosystem: pkg.ecosystem,
@@ -164,20 +168,41 @@ export function majorsBehind(declared: string | null, latest: string): number | 
   return Number(declared.split('.')[1] ?? 0) < Number(newest.split('.')[1] ?? 0) ? 1 : 0;
 }
 
+const withKind = (imports: PackageImports | null) => (imports ? { ...imports, kind: 'none' as ImportKind } : null);
+
+/**
+ * Says what the imports of each repo mean for a package. Finding none is
+ * expected of tooling: a package of that kind, or one the repo only declares
+ * for development.
+ */
+function classifyImports(ecosystem: string, name: string, usages: Usage[]): void {
+  const tool = isToolPackage(ecosystem, name);
+  const prodRepos = new Set(usages.filter((usage) => usage.scope !== 'dev').map((usage) => usage.repo));
+  for (const usage of usages) {
+    if (usage.imports) usage.imports.kind = importKind(usage.imports, tool || !prodRepos.has(usage.repo));
+  }
+}
+
 /**
  * What the repos import of a package, added up over the repos whose files were
- * read (`repos_read`). A repo that declares it in several manifests counts once.
+ * read (`repos_read`). A repo that declares it in several manifests counts
+ * once. `unused_repos` are the ones that declare it and import it nowhere,
+ * tooling aside: where it may be a leftover.
  */
-function totalImports(usages: Usage[]): (PackageImports & { repos_read: number }) | null {
-  const byRepo = new Map<string, PackageImports>();
+function totalImports(usages: Usage[]): (PackageImports & { kind: ImportKind; repos_read: number; unused_repos: number }) | null {
+  const byRepo = new Map<string, NonNullable<Usage['imports']>>();
   for (const usage of usages) if (usage.imports) byRepo.set(usage.repo, usage.imports);
   if (byRepo.size === 0) return null;
-  const total = { files: 0, sites: 0, test_files: 0, repos_read: byRepo.size };
+  const total = { files: 0, sites: 0, test_files: 0, kind: 'none' as ImportKind, repos_read: byRepo.size, unused_repos: 0 };
+  let tools = 0;
   for (const imports of byRepo.values()) {
     total.files += imports.files;
     total.sites += imports.sites;
     total.test_files += imports.test_files;
+    if (imports.kind === 'none') total.unused_repos++;
+    if (imports.kind === 'tool') tools++;
   }
+  total.kind = importKind(total, tools === byRepo.size);
   return total;
 }
 
