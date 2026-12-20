@@ -23,6 +23,15 @@ export interface RuntimeDecl {
 export interface ManifestResult {
   dependencies: Dependency[];
   runtimes: RuntimeDecl[];
+  /** The package the manifest publishes, when it names one whose imports can be told from the tree. */
+  project?: { ecosystem: 'pypi'; name: string };
+}
+
+/** A package a repo publishes, and the modules it is imported as. */
+export interface ProvidedPackage {
+  ecosystem: 'pypi';
+  name: string;
+  modules: string[];
 }
 
 /** "^18.2.0" → "18", "~0.4.1" → "0.4", ">=3.9,<4" → "3", "latest" → null. */
@@ -131,6 +140,9 @@ function parsePyproject(text: string, manifest: string): ManifestResult {
   const requiresPython = tomlTableEntries(project).find(([k]) => k === 'requires-python');
   if (requiresPython?.[1]) runtimes.push({ name: 'python', version: requiresPython[1], source: manifest });
 
+  const projectName = [project, sections.get('tool.poetry') ?? []]
+    .map((lines) => tomlTableEntries(lines).find(([k]) => k === 'name')?.[1]).find(Boolean);
+
   for (const [name, lines] of sections) {
     if (name === 'project.optional-dependencies' || name === 'dependency-groups') {
       tomlStrings(lines.join('\n')).forEach(spec => pep508(spec, 'dev'));
@@ -144,7 +156,30 @@ function parsePyproject(text: string, manifest: string): ManifestResult {
       }
     }
   }
-  return { dependencies, runtimes };
+  return { dependencies, runtimes, ...(projectName ? { project: { ecosystem: 'pypi' as const, name: projectName } } : {}) };
+}
+
+/** Folders next to a manifest that hold no package of the project. */
+const NOT_A_PACKAGE = /^(tests?|testing|docs?|examples?|scripts?|benchmarks?|tools?|migrations)$/i;
+
+/**
+ * The modules a Python project is imported as, from the tree: the folders with
+ * an `__init__.py` next to its manifest or under `src/`, and the single files
+ * of `src/`. Namespace packages (no `__init__.py`) are not seen.
+ */
+export function pythonModulesAt(paths: string[], manifest: string): string[] {
+  const dir = manifest.includes('/') ? manifest.slice(0, manifest.lastIndexOf('/') + 1) : '';
+  const modules = new Set<string>();
+  for (const path of paths) {
+    if (!path.startsWith(dir)) continue;
+    const parts = path.slice(dir.length).split('/');
+    if (parts[0] === 'src') parts.shift();
+    else if (parts.length === 1) continue;   // `setup.py`, `conftest.py`: files next to the manifest are not the package
+    const single = parts.length === 1 && /^([A-Za-z_]\w*)\.py$/.exec(parts[0]);
+    if (single && single[1] !== '__init__') modules.add(single[1].toLowerCase());
+    if (parts.length === 2 && parts[1] === '__init__.py' && /^[A-Za-z_]\w*$/.test(parts[0]) && !NOT_A_PACKAGE.test(parts[0])) modules.add(parts[0].toLowerCase());
+  }
+  return [...modules].sort();
 }
 
 function parseGoMod(text: string, manifest: string): ManifestResult {

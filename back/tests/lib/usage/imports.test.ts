@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { extractImports, importReaderOf, isTestPath, packageOfSpecifier } from '@back/lib/usage/imports';
-import { indexUsage, pypiModules, type UsageRow } from '@back/lib/usage/resolve';
+import { indexUsage, moduleMap, pypiModules, type UsageRow } from '@back/lib/usage/resolve';
 
 describe('reading imports', () => {
   it('reads JavaScript and TypeScript imports, whatever their form', () => {
@@ -104,5 +104,24 @@ describe('matching imports with declared packages', () => {
     expect(pypiModules('Typing_Extensions')).toEqual(['typing_extensions', 'typing.extensions']);
     expect(pypiModules('httpx')).toEqual(['httpx']);
     expect(pypiModules('beautifulsoup4')).toEqual(['bs4']);
+  });
+
+  it('takes the modules it is told over its own guesses, however the package is spelled', () => {
+    const known = moduleMap([['Acme_Toolkit.lib', ['acme_toolkit']], ['PyYAML', ['Yaml', 'ruamel.yaml']], ['empty', []]]);
+    expect(pypiModules('acme-toolkit-lib', known)).toEqual(['acme_toolkit']);
+    expect(pypiModules('pyyaml', known)).toEqual(['yaml', 'ruamel.yaml']);
+    expect(pypiModules('empty', known)).toEqual(['empty']);
+    expect(pypiModules('httpx', known)).toEqual(['httpx']);
+
+    const told = indexUsage([['pypi', 'acme_toolkit', 12, 30, 2], ['pypi', 'acme_toolkit.utils', 4, 5, 0]], known);
+    expect(told('pypi', 'acme-toolkit-lib')).toEqual({ files: 12, sites: 30, test_files: 2 });
+    expect(indexUsage([['pypi', 'acme_toolkit', 12, 30, 2]])('pypi', 'acme-toolkit-lib')).toEqual({ files: 0, sites: 0, test_files: 0 });
+  });
+
+  it('counts a file once when a package is told a module and one below it', () => {
+    const known = moduleMap([['acme-core', ['acme', 'acme.core', 'acme_ext']]]);
+    expect(known.get('acme-core')).toEqual(['acme', 'acme_ext']);
+    const told = indexUsage([['pypi', 'acme', 3, 4, 0], ['pypi', 'acme.core', 3, 4, 0], ['pypi', 'acme_ext', 1, 1, 1]], known);
+    expect(told('pypi', 'acme_core')).toEqual({ files: 4, sites: 5, test_files: 1 });
   });
 });

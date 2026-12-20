@@ -53,14 +53,35 @@ const PYPI_MODULES: Record<string, string[]> = {
 
 const normalizePypi = (name: string) => name.toLowerCase().replace(/[-_.]+/g, '-');
 
-/** The modules a PyPI package may be imported as: its known names, or its own with `_` and with `.`. */
-export function pypiModules(name: string): string[] {
+/**
+ * Modules of PyPI packages that neither the name nor the table above gives
+ * away: `acme-toolkit-lib` imported as `acme_toolkit`. By package name.
+ */
+export type ModuleMap = Map<string, string[]>;
+
+/** A module map with its names and modules normalized, and no module listed under another of the same package. */
+export function moduleMap(entries: Iterable<[string, string[]]>): ModuleMap {
+  const map: ModuleMap = new Map();
+  for (const [name, listed] of entries) {
+    const modules = [...new Set(listed.map((module) => module.trim().toLowerCase()).filter(Boolean))];
+    // A module's row already counts what is imported from below it.
+    const top = modules.filter((module) => !modules.some((other) => other !== module && module.startsWith(`${other}.`)));
+    if (top.length > 0) map.set(normalizePypi(name), top);
+  }
+  return map;
+}
+
+/**
+ * The modules a PyPI package may be imported as: the ones it is told
+ * (`known`), its well-known names, or its own with `_` and with `.`.
+ */
+export function pypiModules(name: string, known?: ModuleMap): string[] {
   const normal = normalizePypi(name);
-  return PYPI_MODULES[normal] ?? [...new Set([normal.replace(/-/g, '_'), normal.replace(/-/g, '.')])];
+  return known?.get(normal) ?? PYPI_MODULES[normal] ?? [...new Set([normal.replace(/-/g, '_'), normal.replace(/-/g, '.')])];
 }
 
 /** A repo's imports, ready to ask about one package at a time. */
-export function indexUsage(rows: UsageRow[]): (ecosystem: string, name: string) => PackageImports | null {
+export function indexUsage(rows: UsageRow[], known?: ModuleMap): (ecosystem: string, name: string) => PackageImports | null {
   const npm = new Map<string, UsageRow>();
   const pypi = new Map<string, UsageRow>();
   for (const row of rows) {
@@ -73,7 +94,7 @@ export function indexUsage(rows: UsageRow[]): (ecosystem: string, name: string) 
       return { files: row?.[2] ?? 0, sites: row?.[3] ?? 0, test_files: row?.[4] ?? 0 };
     }
     if (ecosystem !== 'pypi') return null;
-    const modules = pypiModules(name);
+    const modules = pypiModules(name, known);
     const total: PackageImports = { files: 0, sites: 0, test_files: 0 };
     for (const module of modules) {
       // A module's row already counts the files that import anything under it.

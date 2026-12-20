@@ -175,6 +175,24 @@ describe('dependencies', () => {
       expect(byName['not-declared']).toBeUndefined();
     });
 
+    it('matches a Python package imported under another name, as the repo that publishes it or the policy says', async () => {
+      const pypi = (name: string) => ({ ...item(name, '>=1', '1'), ecosystem: 'pypi', manifest: 'pyproject.toml' });
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [pypi('acme-toolkit-lib'), pypi('acme-billing'), pypi('unmapped-lib')] });
+      await storage.signals.upsertSignal('acme/a', 'usage', { items: [
+        ['pypi', 'acme_toolkit', 12, 30, 2], ['pypi', 'billing', 3, 3, 0], ['pypi', 'billing_v2', 1, 1, 0], ['pypi', 'unmapped', 5, 5, 0],
+      ] });
+      // The repo that publishes them: one read right from its tree, one the policy corrects.
+      await storage.signals.upsertSignal('acme/b', 'dependencies', {
+        items: [], provides: [{ ecosystem: 'pypi', name: 'Acme_Toolkit_Lib', modules: ['acme_toolkit'] }, { ecosystem: 'pypi', name: 'acme-billing', modules: ['billing'] }],
+      });
+      const files = async () => Object.fromEntries((await buildDependencyInventory({ config: env, storage })).packages.map((pkg) => [pkg.name, pkg.imports?.files]));
+
+      expect(await files()).toEqual({ 'acme-toolkit-lib': 12, 'acme-billing': 3, 'unmapped-lib': 0 });
+
+      env.POLICY = 'dependencies: { modules: { acme_billing: [billing_v2], unmapped-lib: [unmapped] } }';
+      expect(await files()).toEqual({ 'acme-toolkit-lib': 12, 'acme-billing': 1, 'unmapped-lib': 5 });
+    });
+
     it('keeps the imports out of the signals of a repo', async () => {
       await storage.signals.upsertSignal('acme/a', 'usage', { tree_sha: 't', files_read: 1, total: 0, items: [] });
       await storage.signals.upsertSignal('acme/a', 'release', { latest: null });
@@ -249,6 +267,17 @@ describe('dependencies', () => {
       expect(stored.data.items.map((i: any) => i.name)).toEqual(['hono', 'vitest']);
     });
 
+    it('stores the Python package a repo publishes with the modules its tree holds', async () => {
+      mockRepoGet.mockResolvedValue({ data: { default_branch: 'main' } });
+      mockGetTree.mockResolvedValue({ data: { tree: [{ path: 'pyproject.toml' }, { path: 'acme_toolkit/__init__.py' }, { path: 'tests/__init__.py' }] } });
+      mockGetContent.mockResolvedValue({ data: { content: b64('[project]\nname = "acme-toolkit-lib"\ndependencies = ["httpx>=0.27"]\n') } });
+
+      await request('/api/repos/acme/a/signals/sync?kinds=dependencies', { method: 'POST' });
+
+      const [stored] = await storage.signals.getRepoSignals('acme/a');
+      expect(stored.data.provides).toEqual([{ ecosystem: 'pypi', name: 'acme-toolkit-lib', modules: ['acme_toolkit'] }]);
+    });
+
     it('stores an empty inventory for a repo without manifests', async () => {
       mockRepoGet.mockResolvedValue({ data: { default_branch: 'main' } });
       mockGetTree.mockResolvedValue({ data: { tree: [{ path: 'README.md' }] } });
@@ -256,7 +285,7 @@ describe('dependencies', () => {
       await request('/api/repos/acme/a/signals/sync?kinds=dependencies', { method: 'POST' });
 
       expect((await storage.signals.getRepoSignals('acme/a'))[0].data).toEqual({
-        manifests: [], total: 0, ecosystems: {}, runtimes: [], items: [],
+        manifests: [], total: 0, ecosystems: {}, runtimes: [], provides: [], items: [],
       });
       expect(mockGetContent).not.toHaveBeenCalled();
     });

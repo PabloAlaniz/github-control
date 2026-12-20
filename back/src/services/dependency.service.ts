@@ -4,7 +4,7 @@ import { globToRegExp, resolvePolicy } from '../domain/policy';
 import { majorOf } from '../lib/signals/manifests';
 import { runtimeRelease } from '../lib/signals/runtimes';
 import { compareVersions } from '../lib/signals/vulnerabilities';
-import { indexUsage, type PackageImports, type UsageRow } from '../lib/usage/resolve';
+import { indexUsage, moduleMap, type ModuleMap, type PackageImports, type UsageRow } from '../lib/usage/resolve';
 
 interface Usage {
   repo: string; version: string; major: string | null; scope: string; manifest: string; resolved: string[];
@@ -48,10 +48,11 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
   const policy = resolvePolicy(ctx.config);
   const latest = latestVersions(registry);
   const resolved = resolvedVersions(locks);
-  const importsOf = new Map(usage.map((record) => [record.full_name, indexUsage((record.data.items ?? []) as UsageRow[])]));
   const ownPatterns = policy.dependencies.own.map(globToRegExp);
   const active = new Set(repos.map((repo) => repo.full_name as string));
   const synced = records.filter((record) => active.has(record.full_name));
+  const modules = knownModules(synced, policy.dependencies.modules);
+  const importsOf = new Map(usage.map((record) => [record.full_name, indexUsage((record.data.items ?? []) as UsageRow[], modules)]));
   const today = now.toISOString().slice(0, 10);
 
   const packages = new Map<string, { ecosystem: string; name: string; spellings: Set<string>; usages: Usage[] }>();
@@ -118,6 +119,18 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
         eol: runtime.eolDate ? runtime.eolDate <= today : null,
       }))),
   };
+}
+
+/**
+ * The modules of the Python packages whose name does not give them away: what
+ * the repos that publish a package say of it (`provides`), and over that what
+ * the policy says.
+ */
+function knownModules(records: SignalRecord[], policyModules: Record<string, string[]>): ModuleMap {
+  const provided = records.flatMap((record) => ((record.data.provides ?? []) as Record<string, any>[])
+    .filter((pkg) => pkg.ecosystem === 'pypi' && typeof pkg.name === 'string' && Array.isArray(pkg.modules))
+    .map((pkg): [string, string[]] => [pkg.name, pkg.modules.map(String)]));
+  return moduleMap([...provided, ...Object.entries(policyModules)]);
 }
 
 interface Latest { latest: string; major: string | null; published_at: string | null; deprecated: string | null }

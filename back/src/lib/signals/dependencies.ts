@@ -1,16 +1,20 @@
 import type { SignalCollector } from './types';
-import { findManifests, parseManifest, type Dependency, type RuntimeDecl } from './manifests';
+import { findManifests, parseManifest, pythonModulesAt, type Dependency, type ProvidedPackage, type RuntimeDecl } from './manifests';
 import { dedupeRuntimes } from './runtimes';
 
 /**
  * Direct dependencies declared in the repo's manifests (npm, PyPI, Go, Cargo)
  * and runtime versions. `items` holds the full list; the rest is the summary
- * that travels in `/api/repos`.
+ * that travels in `/api/repos`. `provides` names the Python packages the repo
+ * publishes with the modules they are imported as, so the repos that depend
+ * on them can be matched with their imports.
  */
 export const collectDependencies: SignalCollector = async (ctx) => {
-  const manifests = findManifests(await ctx.tree());
+  const tree = await ctx.tree();
+  const manifests = findManifests(tree);
   const items: Dependency[] = [];
   const runtimeDecls: RuntimeDecl[] = [];
+  const provides: ProvidedPackage[] = [];
 
   for (const path of manifests) {
     const text = await ctx.readFile(path);
@@ -18,6 +22,10 @@ export const collectDependencies: SignalCollector = async (ctx) => {
     const parsed = parseManifest(path, text);
     items.push(...parsed.dependencies);
     runtimeDecls.push(...parsed.runtimes);
+    if (parsed.project) {
+      const modules = pythonModulesAt(tree, path);
+      if (modules.length > 0) provides.push({ ...parsed.project, modules });
+    }
   }
 
   const ecosystems: Record<string, number> = {};
@@ -28,6 +36,7 @@ export const collectDependencies: SignalCollector = async (ctx) => {
     total: items.length,
     ecosystems,
     runtimes: dedupeRuntimes(runtimeDecls),
+    provides,
     items,
   };
 };

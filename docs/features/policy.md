@@ -64,6 +64,8 @@ signals:
 dependencies:
   own: ['@acme/*', 'acme-*']    # the packages you publish yourself, by name
   private: ['@acme/internal-*'] # packages never asked about in a public registry
+  modules:                      # Python packages imported under another name
+    acme-toolkit-lib: [acme_toolkit]
 
 templates:                  # the file that fixes a check, opened as a pull request
   codeowners:               # a standards check, or a custom check with `files`
@@ -114,3 +116,5 @@ Known vulnerabilities are off unless the policy turns them on too. When on, each
 Latest versions are off unless the policy turns them on as well. When on, each sync asks `registry.npmjs.org` and `pypi.org` about the npm and PyPI packages a repo declares: the name of each package is sent (never the name of the repo, nor a version), and this covers private repos. What comes back is the latest version, when a release was last seen, and whether the maintainers deprecated it, yanked it or marked it inactive. The **Dependencies** page then shows how many major versions behind each repo declares it. A package is asked about once per sync, however many repos declare it. List in `dependencies.private` the names or patterns of packages that must never be asked about, such as the ones in a private registry; a package declared from a workspace, a path, a git repo or a URL is never asked about either.
 
 `dependencies.own` tells the **Dependencies** page which packages are yours: names or patterns (`*` matches anything but `/`, so `@acme/*` is a whole scope). They get an **own** mark and a filter of their own, to see which repos are behind on what you publish. It changes nothing else, and applies at once, without a sync.
+
+`dependencies.modules` tells it what a Python package is imported as when its name does not say: `acme-toolkit-lib` imported as `acme_toolkit`. Without it, a package is matched with the imports that carry its own name (`-` read as `_`), a few dozen well-known exceptions aside (`pyyaml` is `yaml`), so one with another module name shows as never imported. A repo of yours that publishes the package says it on its own: the name in its `pyproject.toml` and the folders with an `__init__.py` next to it, or under `src/`, are read at each sync. The policy is for the rest (a `setup.py` project, a namespace package, a package from somewhere else), and wins over what the repos say. It applies at once, without a sync.

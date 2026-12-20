@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { majorOf, findManifests, parseManifest } from '@back/lib/signals/manifests';
+import { majorOf, findManifests, parseManifest, pythonModulesAt } from '@back/lib/signals/manifests';
 import { runtimeRelease, runtimeStatus, dedupeRuntimes } from '@back/lib/signals/runtimes';
 
 const names = (r: ReturnType<typeof parseManifest>) => r.dependencies.map(d => `${d.name}@${d.version}:${d.scope}`);
@@ -108,6 +108,27 @@ black = "*"
       'httpx@^0.27:prod', 'sqlalchemy@^2.0:prod', 'local@*:prod', 'pytest@^8.0:dev', 'black@*:dev',
     ]);
     expect(result.runtimes[0]).toMatchObject({ name: 'python', version: '^3.10' });
+  });
+
+  it('names the package a pyproject.toml publishes', () => {
+    expect(parseManifest('pyproject.toml', '[project]\nname = "acme-toolkit-lib"\ndependencies = ["httpx"]\n').project).toEqual({ ecosystem: 'pypi', name: 'acme-toolkit-lib' });
+    expect(parseManifest('pyproject.toml', '[tool.poetry]\nname = "acme_core"\n').project).toEqual({ ecosystem: 'pypi', name: 'acme_core' });
+    // A name elsewhere in the file is not the project's.
+    expect(parseManifest('pyproject.toml', '[tool.ruff]\nname = "x"\n[project]\ndependencies = []\n').project).toBeUndefined();
+    expect(parseManifest('package.json', '{"name":"web"}').project).toBeUndefined();
+  });
+
+  it('reads from the tree the modules a Python project is imported as', () => {
+    const tree = [
+      'pyproject.toml', 'setup.py', 'conftest.py', 'README.md',
+      'acme_toolkit/__init__.py', 'acme_toolkit/utils/__init__.py', 'acme_toolkit/cli.py',
+      'tests/__init__.py', 'docs/__init__.py', 'scripts/release.py', 'notes/todo.py',
+      'src/Acme_Core/__init__.py', 'src/single.py', 'src/__init__.py', 'src/data/readme.txt',
+      'libs/other/pyproject.toml', 'libs/other/other_pkg/__init__.py', 'libs/other/src/other_extra/__init__.py',
+    ];
+    expect(pythonModulesAt(tree, 'pyproject.toml')).toEqual(['acme_core', 'acme_toolkit', 'single']);
+    expect(pythonModulesAt(tree, 'libs/other/pyproject.toml')).toEqual(['other_extra', 'other_pkg']);
+    expect(pythonModulesAt(['pyproject.toml', 'main.py'], 'pyproject.toml')).toEqual([]);
   });
 
   it('parses go.mod, skipping indirect requirements', () => {
