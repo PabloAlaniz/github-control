@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LockedPackage } from '@back/lib/signals/lockfiles';
-import { buildGraph, directImpacts, packageKey, simulateRemoval } from '@back/lib/signals/lockgraph';
+import { askedFor, buildGraph, directImpacts, packageKey, simulateRemoval } from '@back/lib/signals/lockgraph';
 
 type Spec = [name: string, requires?: string[], direct?: boolean];
 const npm = (specs: Spec[], ecosystem: LockedPackage['ecosystem'] = 'npm'): LockedPackage[] => specs.map(([name, requires, direct]) => ({
@@ -78,6 +78,47 @@ describe('the tree of a lockfile', () => {
       { ecosystem: 'npm', name: 'scheduler', version: '0.26.0', requires: [], direct: false },
     ];
     expect(directImpacts(twice, buildGraph(twice, [])!)).toEqual([['npm', 'react', 4, 4]]);
+  });
+
+  it('settles what the project asks for by the range each version was resolved for, where the lockfile keeps it', () => {
+    const pin = (name: string, version: string, rest: Partial<LockedPackage>): LockedPackage => ({ ecosystem: 'npm', name, version, requires: [], ...rest });
+    const settled = askedFor([
+      pin('debug', '2.6.9', { ranges: ['2.6.9'] }), pin('debug', '4.4.3', { ranges: ['^4.3.0'] }),
+      pin('left-pad', '1.3.0', { ranges: ['npm:left-pad@^1.3.0'] }),
+      pin('nested', '1.0.0', { direct: false }),
+      pin('stale', '1.0.0', { ranges: ['^1.0.0'] }), pin('stale', '1.5.0', { ranges: ['^1.4.0'] }),
+      pin('undeclared', '1.0.0', { ranges: ['^1.0.0'] }),
+    ], [
+      { ecosystem: 'npm', name: 'debug', version: '^4.3.0' },
+      // Asked for under another name.
+      { ecosystem: 'npm', name: 'mine', version: 'npm:left-pad@^1.3.0' },
+      // The lockfile says it is not the project's: a manifest naming it changes nothing.
+      { ecosystem: 'npm', name: 'nested', version: '^1.0.0' },
+      // No version was resolved for the range declared (a lockfile out of date): every one of the name.
+      { ecosystem: 'npm', name: 'stale', version: '^2.0.0' },
+    ]);
+
+    expect(settled.map((pkg) => [`${pkg.name}@${pkg.version}`, pkg.direct])).toEqual([
+      ['debug@2.6.9', false], ['debug@4.4.3', true], ['left-pad@1.3.0', true], ['nested@1.0.0', false],
+      ['stale@1.0.0', true], ['stale@1.5.0', true], ['undeclared@1.0.0', false],
+    ]);
+    expect(settled.every((pkg) => !('ranges' in pkg))).toBe(true);
+  });
+
+  it('does not start from a package whose file records no tree', () => {
+    // A plain list of pins next to a lockfile: it adds packages, and no dependency of the project.
+    const mixed: LockedPackage[] = [
+      { ecosystem: 'pypi', name: 'flask', version: '3.1.0', requires: [], direct: true },
+      { ecosystem: 'pypi', name: 'flask', version: '2.0.0' },
+    ];
+    expect(buildGraph(mixed, [{ ecosystem: 'pypi', name: 'flask' }])!.roots).toEqual([0]);
+  });
+
+  it('counts the same whether a dependency is reached through another one or not', () => {
+    // app asks for both a and b; a requires b, which requires c.
+    const chain = npm([['a', ['b'], true], ['b', ['c'], true], ['c', [], false]]);
+    // Without a, b and c stay; without b, a still brings both.
+    expect(directImpacts(chain, buildGraph(chain)!)).toEqual([['npm', 'a', 3, 1], ['npm', 'b', 2, 0]]);
   });
 
   it('knows no tree for the ecosystems whose lockfiles record none, and none at all without one', () => {

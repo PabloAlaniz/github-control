@@ -16,6 +16,7 @@ dependenciesRoutes.get('/locate', async (c) => {
 });
 
 // What would leave a repo's dependency tree without some of its direct dependencies: ?repo=acme/api&package=express&package=lodash
+// A name may say its ecosystem, for a repo with the same name in two: package=pypi:redis
 dependenciesRoutes.get('/removal', async (c) => {
   const repo = (c.req.query('repo') ?? '').trim();
   const names = (c.req.queries('package') ?? []).map((name) => name.trim()).filter(Boolean);

@@ -187,6 +187,39 @@ describe('dependencies with lockfiles', () => {
       }
     });
 
+    it('takes a name with its ecosystem for the package of that one alone, in a repo with the name in two', async () => {
+      await storage.signals.upsertSignal('acme/web', 'lockfile', {
+        total: 4, truncated: false,
+        items: [['npm', 'redis', '4.6.0'], ['npm', '@redis/client', '1.5.0'], ['pypi', 'redis', '5.0.1'], ['pypi', 'async-timeout', '4.0.3']],
+        graph: { ecosystems: ['npm', 'pypi'], roots: [0, 2], requires: [[1], [], [3], []], impact: [['npm', 'redis', 2, 2], ['pypi', 'redis', 2, 2]] },
+      });
+      const removed = async (query: string) => {
+        const { body } = await get(`/api/dependencies/removal?repo=acme/web&${query}`);
+        return [body.packages, body.removed.map((pkg: any) => `${pkg.ecosystem}:${pkg.name}`)];
+      };
+
+      expect(await removed('package=pypi:redis')).toEqual([[{ name: 'pypi:redis', status: 'direct' }], ['pypi:redis', 'pypi:async-timeout']]);
+      expect(await removed('package=npm:redis&package=pypi:Redis')).toEqual([
+        [{ name: 'npm:redis', status: 'direct' }, { name: 'pypi:Redis', status: 'direct' }], ['npm:redis', 'npm:@redis/client', 'pypi:redis', 'pypi:async-timeout'],
+      ]);
+      // A bare name is whichever package is called that; an ecosystem the tree has nothing of finds nothing.
+      expect((await removed('package=redis'))[1]).toHaveLength(4);
+      expect(await removed('package=cargo:redis')).toEqual([[{ name: 'cargo:redis', status: 'absent' }], []]);
+    });
+
+    it('simulates nothing on a tree too large to be kept whole, and says that is why', async () => {
+      await storage.signals.upsertSignal('acme/web', 'lockfile', {
+        total: 9000, truncated: true, items: [['npm', 'express', '4.18.2']], graph: { ecosystems: ['npm'], impact: [['npm', 'express', 30, 12]] },
+      });
+
+      expect((await get('/api/dependencies/removal?repo=acme/web&package=express')).body).toEqual({
+        repo: 'acme/web', available: false, packages: [{ name: 'express', status: 'absent' }], tree: 0, remaining: 0, removed: [], vulnerabilities: [], truncated: true,
+      });
+      // What each dependency brings is still known.
+      const express = (await get('/api/dependencies')).body.packages.find((pkg: any) => pkg.name === 'express');
+      expect(express.usages.find((usage: any) => usage.repo === 'acme/web').tree).toEqual({ brings: 30, exclusive: 12 });
+    });
+
     it('asks for a repo and at least one package, and requires authentication', async () => {
       expect((await get('/api/dependencies/removal?package=express')).status).toBe(400);
       expect((await get('/api/dependencies/removal?repo=not-a-repo&package=express')).status).toBe(400);

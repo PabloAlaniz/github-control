@@ -419,6 +419,28 @@ describe('dependencies', () => {
       expect(stored.data.provides).toEqual([{ ecosystem: 'pypi', name: 'acme-toolkit-lib', modules: ['acme_toolkit'] }]);
     });
 
+    it('takes a list of pins next to a Python lockfile as written out of it: the project declares what its own manifest says', async () => {
+      mockRepoGet.mockResolvedValue({ data: { default_branch: 'main' } });
+      mockGetTree.mockResolvedValue({ data: { tree: ['pyproject.toml', 'poetry.lock', 'requirements.txt', 'requirements-dev.txt', 'docs/requirements.txt'].map((path) => ({ path })) } });
+      const files: Record<string, string> = {
+        'pyproject.toml': '[project]\nname = "api"\ndependencies = ["httpx>=0.27"]\n',
+        'requirements.txt': 'anyio==4.6.0\nhttpx==0.27.2\n',
+        // Not all pinned: chosen by hand. And one in a folder with no lockfile of its own.
+        'requirements-dev.txt': 'pytest>=8\nruff==0.6.9\n',
+        'docs/requirements.txt': 'sphinx==8.0.2\n',
+      };
+      mockGetContent.mockImplementation(async ({ path }: { path: string }) => {
+        if (path in files) return { data: { content: b64(files[path]) } };
+        throw { status: 404 };
+      });
+
+      await request('/api/repos/acme/a/signals/sync?kinds=dependencies', { method: 'POST' });
+
+      const [stored] = await storage.signals.getRepoSignals('acme/a');
+      expect(stored.data.manifests).toEqual(['pyproject.toml', 'requirements-dev.txt', 'docs/requirements.txt']);
+      expect(stored.data.items.map((dependency: any) => dependency.name)).toEqual(['httpx', 'pytest', 'ruff', 'sphinx']);
+    });
+
     it('stores an empty inventory for a repo without manifests', async () => {
       mockRepoGet.mockResolvedValue({ data: { default_branch: 'main' } });
       mockGetTree.mockResolvedValue({ data: { tree: [{ path: 'README.md' }] } });

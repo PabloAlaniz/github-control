@@ -396,14 +396,15 @@ const MAX_REMOVED_SHOWN = 40;
 const MAX_REMOVED_AT_ONCE = 50;
 
 /**
- * What would leave a repo's dependency tree without one of its dependencies.
+ * What would leave a repo's dependency tree without some of its dependencies
+ * (`packages`, each with its ecosystem: a repo may have one name in two).
  * Asked for when opened: the tree is read from the lockfiles of the last sync.
  */
-function RemovalPreview({ repo, names }) {
+function RemovalPreview({ repo, packages }) {
     const [state, setState] = useState({ loading: true });
     // The packages as one value: the list is a new array on every render.
-    const query = names.slice(0, MAX_REMOVED_AT_ONCE).map(name => `package=${encodeURIComponent(name)}`).join('&');
-    const several = names.length > 1;
+    const query = packages.slice(0, MAX_REMOVED_AT_ONCE).map(pkg => `package=${encodeURIComponent(`${pkg.ecosystem}:${pkg.name}`)}`).join('&');
+    const several = packages.length > 1;
 
     useEffect(() => {
         let active = true;
@@ -420,11 +421,19 @@ function RemovalPreview({ repo, names }) {
     if (state.loading) return <p className="basis-full text-gray-500" role="status">Working out what would leave…</p>;
     if (state.error) return <p className="basis-full text-red-600" role="alert">{state.error}</p>;
     const { result } = state;
-    if (!result.available) return <p className="basis-full text-gray-500" role="status">The lockfiles of {repo} do not record what requires what, as of the last sync.</p>;
+    if (!result.available) {
+        return (
+            <p className="basis-full text-gray-500" role="status">
+                {result.truncated
+                    ? `${repo} pins more packages than a tree is kept for: a removal cannot be simulated on it.`
+                    : `The lockfiles of ${repo} do not record what requires what, as of the last sync.`}
+            </p>
+        );
+    }
     if (result.removed.length === 0) {
         return (
             <p className="basis-full text-gray-600" role="status">
-                Nothing would leave the tree of {repo}: {several ? 'its lockfiles do not pin them, or other dependencies require them too.' : `another of its dependencies requires ${names[0]} too.`}
+                Nothing would leave the tree of {repo}: {several ? 'its lockfiles do not pin them, or other dependencies require them too.' : `another of its dependencies requires ${packages[0].name} too.`}
             </p>
         );
     }
@@ -436,7 +445,7 @@ function RemovalPreview({ repo, names }) {
                 {result.vulnerabilities.length > 0 && (
                     <span className="text-amber-700">, and {result.vulnerabilities.length} known {result.vulnerabilities.length === 1 ? 'vulnerability' : 'vulnerabilities'} with {result.removed.length === 1 ? 'it' : 'them'}</span>
                 )}
-                {result.truncated && <span className="text-gray-500"> (the tree is cut: the repo pins more packages than are kept)</span>}:
+                {packages.length > MAX_REMOVED_AT_ONCE && <span className="text-gray-500"> (worked out for the first {MAX_REMOVED_AT_ONCE} of the {packages.length})</span>}:
             </p>
             <p className="mt-1 font-mono text-gray-600">
                 {shown.map(pkg => `${pkg.name} ${pkg.version}`).join(', ')}
@@ -447,7 +456,7 @@ function RemovalPreview({ repo, names }) {
 }
 
 /** What a dependency adds to a repo's tree, and a way to see what removing it would take off. */
-function UsageTree({ usage, name }) {
+function UsageTree({ usage, ecosystem, name }) {
     const [open, setOpen] = useState(false);
     const { brings, exclusive } = usage.tree;
     return (
@@ -463,7 +472,7 @@ function UsageTree({ usage, name }) {
             >
                 {open ? 'Hide removal' : 'Simulate removal'}
             </button>
-            {open && <RemovalPreview repo={usage.repo} names={[name]} />}
+            {open && <RemovalPreview repo={usage.repo} packages={[{ ecosystem, name }]} />}
         </>
     );
 }
@@ -551,7 +560,7 @@ function UnusedDependencies() {
                                 </tr>
                                 {open.has(repo) && (
                                     <tr className="bg-gray-50/60">
-                                        <td colSpan={3} className="px-4 py-2 text-xs"><RemovalPreview repo={repo} names={names} /></td>
+                                        <td colSpan={3} className="px-4 py-2 text-xs"><RemovalPreview repo={repo} packages={packages} /></td>
                                     </tr>
                                 )}
                             </React.Fragment>
@@ -648,7 +657,7 @@ function PackageRow({ pkg, open, onToggle, showTree }) {
                                             {USAGE_IMPORTS[importKind(u.imports)](u.imports)}
                                         </span>
                                     )}
-                                    {u.tree && <UsageTree usage={u} name={pkg.name} />}
+                                    {u.tree && <UsageTree usage={u} ecosystem={pkg.ecosystem} name={pkg.name} />}
                                 </li>
                             ))}
                         </ul>

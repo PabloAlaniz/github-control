@@ -85,6 +85,8 @@ export interface RequirementsFile {
   /** Written by pip-compile or uv from another file: what it lists is resolved, not chosen. */
   compiled: boolean;
   requirements: Requirement[];
+  /** Packages the file takes from a URL (`name @ https://…`): not listed, but a `# via` may name them. */
+  unlisted: string[];
 }
 
 /**
@@ -94,6 +96,7 @@ export interface RequirementsFile {
  */
 export function readRequirements(text: string): RequirementsFile {
   const requirements: Requirement[] = [];
+  const unlisted: string[] = [];
   let compiled = false;
   let current: Requirement | null = null;
   let viaOpen = false;
@@ -113,8 +116,15 @@ export function readRequirements(text: string): RequirementsFile {
       continue;
     }
     viaOpen = false;
-    // Options (`-r base.txt`, `--hash=…`), URLs and blank lines are not requirements.
-    if (!line || line.startsWith('-') || line.includes('://')) continue;
+    // A hash belongs to the requirement above it, and so do the annotations that follow.
+    if (!line || line.startsWith('--hash')) continue;
+    // Options (`-r base.txt`, `-e ./lib`) and URLs are not requirements, and what is said after one is not about the one before.
+    if (line.startsWith('-') || line.includes('://')) {
+      const named = /^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*@/.exec(line)?.[1] ?? /[#&]egg=([A-Za-z0-9][A-Za-z0-9._-]*)/.exec(line)?.[1];
+      if (named) unlisted.push(named.toLowerCase());
+      current = null;
+      continue;
+    }
     const [requirement, comment = ''] = line.split(/\s+#\s*/, 2);
     const m = /^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*([^;]*)/.exec(requirement);
     if (!m) { current = null; continue; }
@@ -123,7 +133,12 @@ export function readRequirements(text: string): RequirementsFile {
     const inline = /^via\s+(.+)$/.exec(comment);
     if (inline) addVia(inline[1]);
   }
-  return { compiled: compiled || requirements.some((requirement) => requirement.via.length > 0), requirements };
+  return { compiled: compiled || requirements.some((requirement) => requirement.via.length > 0), requirements, unlisted };
+}
+
+/** Whether a requirements file gives an exact version for everything it lists: a list of pins, not of choices. */
+export function isPinnedRequirements({ requirements }: RequirementsFile): boolean {
+  return requirements.length > 0 && requirements.every((requirement) => /^={2,3}\s*[^\s,*]+$/.test(requirement.spec));
 }
 
 const pep503 = (name: string) => name.toLowerCase().replace(/[-_.]+/g, '-');
@@ -138,9 +153,9 @@ const UNSAFE_PACKAGES = new Set(['setuptools', 'pip', 'distribute', 'wheel']);
  * (`app (pyproject.toml)`). Without annotations there is no telling, and
  * every requirement counts as asked for.
  */
-export function directRequirements({ requirements }: RequirementsFile): Requirement[] {
+export function directRequirements({ requirements, unlisted }: RequirementsFile): Requirement[] {
   if (!requirements.some((requirement) => requirement.via.length > 0)) return requirements;
-  const packages = new Set(requirements.map((requirement) => pep503(requirement.name)));
+  const packages = new Set([...requirements.map((requirement) => requirement.name), ...unlisted].map(pep503));
   const isRoot = (via: string) => !/^-c\s/.test(via) && !packages.has(pep503(via)) && !UNSAFE_PACKAGES.has(pep503(via));
   return requirements.filter((requirement) => requirement.via.length === 0 || requirement.via.some(isRoot));
 }

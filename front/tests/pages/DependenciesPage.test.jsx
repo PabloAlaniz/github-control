@@ -451,15 +451,29 @@ describe('DependenciesPage', () => {
             expect(table.getAllByRole('button')).toHaveLength(1);
         });
 
+        it('says so when a repo has more of them than one request works out', async () => {
+            const packages = Array.from({ length: 60 }, (_, i) => ({ ecosystem: 'npm', name: `left-${i}`, version: '^1.0.0', scope: 'prod', manifest: 'package.json', tree: null }));
+            mock({ repos_read: 1, repos: [{ repo: 'me/a', packages, together: { tree: 400, removed: 90, vulnerabilities: 0 } }] });
+            render(<DependenciesPage />);
+            fireEvent.click(await screen.findByRole('button', { name: 'Show what would leave me/a' }));
+
+            const status = (await screen.findByText(/Removing them would take/)).closest('[role="status"]');
+            expect(status).toHaveTextContent('worked out for the first 50 of the 60');
+            const [asked] = api.apiFetch.mock.calls.map(([path]) => path).filter(path => path.startsWith('/api/dependencies/removal'));
+            expect(asked.split('package=')).toHaveLength(51);
+        });
+
         it('shows what would leave a repo without all of them, asked for at once', async () => {
             mock();
             render(<DependenciesPage />);
             fireEvent.click(await screen.findByRole('button', { name: 'Show what would leave me/a' }));
 
             const status = (await screen.findByText(/Removing them would take/)).closest('[role="status"]');
-            expect(api.apiFetch).toHaveBeenCalledWith('/api/dependencies/removal?repo=me%2Fa&package=moment&package=react');
+            expect(api.apiFetch).toHaveBeenCalledWith('/api/dependencies/removal?repo=me%2Fa&package=npm%3Amoment&package=npm%3Areact');
             expect(status).toHaveTextContent('Removing them would take 5 packages of 40 off the tree of me/a:');
             expect(status).toHaveTextContent('moment 1.0.0, react 1.0.0, scheduler 1.0.0');
+
+            expect(status).not.toHaveTextContent('worked out for the first');
 
             fireEvent.click(screen.getByRole('button', { name: 'Hide what would leave me/a' }));
             expect(screen.queryByText(/Removing them would take/)).not.toBeInTheDocument();
@@ -540,7 +554,7 @@ describe('DependenciesPage', () => {
             fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
 
             const status = (await screen.findByText(/Removing it would take/)).closest('[role="status"]');
-            expect(api.apiFetch).toHaveBeenCalledWith('/api/dependencies/removal?repo=me%2Fa&package=react');
+            expect(api.apiFetch).toHaveBeenCalledWith('/api/dependencies/removal?repo=me%2Fa&package=npm%3Areact');
             expect(status).toHaveTextContent('Removing it would take 2 packages of 7 off the tree of me/a, and 1 known vulnerability with them:');
             expect(status).toHaveTextContent('react 17.0.2, scheduler 0.20.2');
 
@@ -571,14 +585,21 @@ describe('DependenciesPage', () => {
 
         it('sums up a long list of packages', async () => {
             const removed = Array.from({ length: 45 }, (_, i) => ({ ecosystem: 'npm', name: `pkg-${i}`, version: '1.0.0' }));
-            mock(() => respond(simulation({ removed, tree: 60, remaining: 15, truncated: true })));
+            mock(() => respond(simulation({ removed, tree: 60, remaining: 15 })));
             await open();
             fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
 
             const status = (await screen.findByText(/Removing it would take/)).closest('[role="status"]');
             expect(status).toHaveTextContent('45 packages of 60');
             expect(status).toHaveTextContent('pkg-39 1.0.0 and 5 more');
-            expect(status).toHaveTextContent('the tree is cut');
+        });
+
+        it('says a tree too large to be kept whole cannot be simulated on', async () => {
+            mock(() => respond(simulation({ available: false, truncated: true, removed: [], tree: 0, remaining: 0 })));
+            await open();
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+
+            expect(await screen.findByText(/pins more packages than a tree is kept for/)).toBeInTheDocument();
         });
 
         it('has no column for it while no lockfile records a tree', async () => {

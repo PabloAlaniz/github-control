@@ -25,6 +25,8 @@ interface Usage {
 
 type LockRow = [ecosystem: string, name: string, version: string];
 
+const ECOSYSTEMS = ['npm', 'pypi', 'go', 'cargo', 'rubygems', 'maven', 'nuget'];
+
 /** Python package names are compared ignoring case and `-`/`_`/`.` (PEP 503), NuGet ones ignoring case; the rest are exact. */
 const normalize = (ecosystem: string, name: string) =>
   (ecosystem === 'pypi' ? name.toLowerCase().replace(/[-_.]+/g, '-') : ecosystem === 'nuget' ? name.toLowerCase() : name);
@@ -254,11 +256,11 @@ function totalTree(usages: Usage[]): { exclusive: number; repos: number } | null
 
 export interface RemovalSimulation {
   repo: string;
-  /** False when the repo has no lockfile that records what requires what: nothing can be simulated. */
+  /** False when the repo has no lockfile that records what requires what, or pins more packages than a tree is kept for: nothing can be simulated. */
   available: boolean;
   /**
-   * What was asked to remove, and what each is in the repo's tree: `direct` (the project asks for it, so it can be
-   * removed), `transitive` (only other packages require it: removing it is not up to the repo) or `absent`.
+   * What was asked to remove, named as it was asked, and what each is in the repo's tree: `direct` (the project asks
+   * for it, so it can be removed), `transitive` (only other packages require it: removing it is not up to the repo) or `absent`.
    */
   packages: { name: string; status: 'direct' | 'transitive' | 'absent' }[];
   /** Packages the project's dependencies add up to today, and after the removal. */
@@ -268,26 +270,34 @@ export interface RemovalSimulation {
   removed: { ecosystem: string; name: string; version: string }[];
   /** Known vulnerabilities that would leave with them. Empty unless the policy turns the lookup on. */
   vulnerabilities: { id: string; ecosystem: string; name: string; version: string; severity: string }[];
-  /** The repo pins more packages than are kept: the tree is cut, and the figures fall short. */
+  /** The repo pins more packages than a tree is kept for: why nothing can be simulated. */
   truncated: boolean;
 }
 
 /**
  * What would leave a repo's dependency tree if it stopped asking for the given
  * packages, all at once: each of them, and every package nothing else the
- * project asks for requires. Read from the tree the last sync stored; nothing
- * is installed, resolved or changed.
+ * project asks for requires. A name is a package of whichever ecosystem of
+ * the tree has one called that; `pypi:redis` names the one of an ecosystem,
+ * for a repo that has a package of that name in two. Read from the tree the
+ * last sync stored; nothing is installed, resolved or changed.
  */
 export async function simulateDependencyRemoval(ctx: AppContext, repo: string, names: string[]): Promise<RemovalSimulation> {
   const signals = await ctx.storage.signals.getRepoSignals(repo);
   const lock = signals.find((signal) => signal.kind === 'lockfile')?.data;
   const graph = (lock?.graph ?? null) as LockGraph | null;
   const wanted = [...new Set(names.map((name) => name.trim()).filter(Boolean))];
-  // By name alone: in whichever ecosystem of the repo's tree a package of that name is.
-  const keysOf = (name: string) => (graph?.ecosystems ?? []).map((ecosystem) => packageKey(ecosystem, name));
+  const keysOf = (name: string) => {
+    const ecosystem = name.slice(0, Math.max(0, name.indexOf(':')));
+    if (ECOSYSTEMS.includes(ecosystem)) return [packageKey(ecosystem, name.slice(ecosystem.length + 1))];
+    return (graph?.ecosystems ?? []).map((known) => packageKey(known, name));
+  };
   const result = removalOf(lock, signals.find((signal) => signal.kind === 'vulnerabilities')?.data, new Set(wanted.flatMap(keysOf)));
   if (!result) {
-    return { repo, available: false, packages: wanted.map((name) => ({ name, status: 'absent' })), tree: 0, remaining: 0, removed: [], vulnerabilities: [], truncated: false };
+    return {
+      repo, available: false, packages: wanted.map((name) => ({ name, status: 'absent' })),
+      tree: 0, remaining: 0, removed: [], vulnerabilities: [], truncated: graph !== null && lock?.truncated === true,
+    };
   }
   return {
     repo,
@@ -300,18 +310,18 @@ export async function simulateDependencyRemoval(ctx: AppContext, repo: string, n
     remaining: result.tree - result.removed.length,
     removed: result.removed,
     vulnerabilities: result.vulnerabilities,
-    truncated: lock?.truncated === true,
+    truncated: false,
   };
 }
 
 /**
  * What a repo's stored tree would lose without the dependencies of the given
  * keys (`packageKey`), and the known vulnerabilities that would go along.
- * Null when its lockfiles record no tree.
+ * Null when its lockfiles record no tree, or one too large to be kept whole.
  */
 function removalOf(lock: Record<string, any> | undefined, vulnerabilities: Record<string, any> | undefined, remove: Set<string>) {
   const graph = (lock?.graph ?? null) as LockGraph | null;
-  if (!graph) return null;
+  if (!graph || lock?.truncated === true || !Array.isArray(graph.requires) || !Array.isArray(graph.roots)) return null;
   const items = (lock?.items ?? []) as LockRow[];
   const packages = items.map(([ecosystem, name]) => ({ ecosystem, name }));
   const { tree, removed } = simulateRemoval(packages, graph, remove);
@@ -336,7 +346,7 @@ export interface UnusedDependencies {
     packages: { ecosystem: string; name: string; version: string; scope: string; manifest: string; tree: { brings: number; exclusive: number } | null }[];
     /**
      * What removing all of them at once would take off the tree: more than the sum of each when two of them
-     * share what they bring. Null when the repo's lockfiles do not record the tree.
+     * share what they bring. Null when the repo's lockfiles do not record the tree, or it is too large to be kept whole.
      */
     together: { tree: number; removed: number; vulnerabilities: number } | null;
   }[];

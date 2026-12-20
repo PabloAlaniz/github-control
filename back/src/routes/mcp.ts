@@ -194,13 +194,13 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'simulate_dependency_removal',
-    description: 'What would leave a repository\'s dependency tree if it stopped depending on one or more packages, all at once: the packages themselves, everything only they bring (what another dependency also requires stays), and the known vulnerabilities that would go with them. Read from the lockfiles as last synced: nothing is changed. Use it to see what removing a dependency is really worth before doing it; list_dependencies says what each dependency brings in each repository (`tree`).',
+    description: 'What would leave a repository\'s dependency tree if it stopped depending on one or more packages, all at once: the packages themselves, everything only they bring (what another dependency also requires stays), and the known vulnerabilities that would go with them. Read from the lockfiles as last synced: nothing is changed. `available` is false when the repository has no lockfile that records its tree, or one too large to keep whole (`truncated`). Use it to see what removing a dependency is really worth before doing it; list_dependencies says what each dependency brings in each repository (`tree`).',
     readOnly: true,
     inputSchema: {
       type: 'object',
       properties: {
         repo: { type: 'string', description: 'The repository, as owner/name' },
-        packages: { type: 'array', items: { type: 'string' }, description: 'The direct dependencies to remove, by name, e.g. ["express"]' },
+        packages: { type: 'array', items: { type: 'string' }, description: 'The direct dependencies to remove, by name, e.g. ["express"]. A name may say its ecosystem, for a repository that has the same name in two: "pypi:redis", "npm:redis"' },
       },
       required: ['repo', 'packages'],
     },

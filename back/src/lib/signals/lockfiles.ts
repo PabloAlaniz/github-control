@@ -17,9 +17,15 @@ export interface LockedPackage {
   requires?: LockedRef[];
   /**
    * Whether the project, or a workspace of it, asks for it itself. Absent
-   * when the lockfile does not say what the project asks for (`poetry.lock`).
+   * when the lockfile does not say (`poetry.lock`): then the manifests do.
    */
   direct?: boolean;
+  /**
+   * The ranges this version was resolved for, in a lockfile that keeps them
+   * and does not say what the project asks for (a classic `yarn.lock`): the
+   * version the project asks for is the one resolved for the range it declares.
+   */
+  ranges?: string[];
 }
 
 /**
@@ -27,12 +33,12 @@ export interface LockedPackage {
  * A Python package is the same however a file spells it: `typing_extensions`, `typing-extensions`.
  */
 export const lockedKey = (pkg: { ecosystem: string; name: string; version: string }) =>
-  `${pkg.ecosystem}\n${pkg.ecosystem === 'pypi' ? pkg.name.toLowerCase().replace(/[-_.]+/g, '-') : pkg.name}\n${pkg.version}`;
+  `${pkg.ecosystem}\n${pkg.ecosystem === 'pypi' ? pkg.name.toLowerCase().replace(/[-_.]+/g, '-') : pkg.ecosystem === 'nuget' ? pkg.name.toLowerCase() : pkg.name}\n${pkg.version}`;
 
 type Parser = (text: string) => LockedPackage[];
 
 /** A package as a parser found it: `requires` and `direct` only when the lockfile says. */
-interface Found { name: string; version: string; requires?: LockedRef[]; direct?: boolean }
+interface Found { name: string; version: string; requires?: LockedRef[]; direct?: boolean; ranges?: string[] }
 
 /**
  * One entry per (name, version), sorted, so a lockfile always yields the same
@@ -41,19 +47,27 @@ interface Found { name: string; version: string; requires?: LockedRef[]; direct?
  * lockfile says what the project asks for: then every package is direct or not.
  */
 function unique(ecosystem: LockedPackage['ecosystem'], found: (Found | LockedRef)[], known = false): LockedPackage[] {
+  // NuGet names are the same whatever their case: the first spelling found is kept.
+  const keyOf = (name: string, version: string) => `${ecosystem === 'nuget' ? name.toLowerCase() : name}\n${version}`;
   const seen = new Map<string, LockedPackage>();
   for (const item of found) {
-    const { name, version, requires, direct }: Found = Array.isArray(item) ? { name: item[0], version: item[1] } : item;
+    const { name, version, requires, direct, ranges }: Found = Array.isArray(item) ? { name: item[0], version: item[1] } : item;
     if (!name || !version) continue;
-    const pkg = seen.get(`${name}\n${version}`) ?? { ecosystem, name, version };
+    const pkg = seen.get(keyOf(name, version)) ?? { ecosystem, name, version };
     if (requires) pkg.requires = [...(pkg.requires ?? []), ...requires];
     if (known || direct !== undefined) pkg.direct = pkg.direct === true || direct === true;
-    seen.set(`${name}\n${version}`, pkg);
+    if (ranges) pkg.ranges = [...new Set([...(pkg.ranges ?? []), ...ranges])];
+    seen.set(keyOf(name, version), pkg);
   }
   const packages = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
   for (const pkg of packages) {
-    // Only what the lockfile pins, once each.
-    if (pkg.requires) pkg.requires = [...new Map(pkg.requires.filter(([name, version]) => seen.has(`${name}\n${version}`)).map((ref) => [ref.join('\n'), ref])).values()];
+    // Only what the lockfile pins, once each, named as its own entry names it.
+    if (pkg.requires) {
+      pkg.requires = [...new Map(pkg.requires
+        .map(([name, version]) => seen.get(keyOf(name, version)))
+        .filter((target): target is LockedPackage => target !== undefined)
+        .map((target): [string, LockedRef] => [keyOf(target.name, target.version), [target.name, target.version]])).values()];
+    }
   }
   return packages;
 }
@@ -97,19 +111,24 @@ function parsePackageLock(text: string): LockedPackage[] {
   }
   if (found.length > 0) return unique('npm', found.map((pkg) => ({ ...pkg, direct: direct.has(`${pkg.name}\n${pkg.version}`) })), true);
 
-  // v1: a tree, where a package requires what is nested under it or under one of its parents. It does not say what the project asks for.
+  // v1: a tree, where a package requires what is nested under it or under one of its parents. It does not say what the
+  // project asks for, but that is installed at the top: a version that is only nested is not the project's.
+  const top = new Set<string>();
   const walk = (dependencies: Record<string, any> | undefined, scopes: Record<string, any>[]) => {
     for (const [name, entry] of Object.entries(dependencies ?? {})) {
       const inner = [entry?.dependencies ?? {}, ...scopes];
       const requires = Object.keys(entry?.requires ?? {})
         .map((required): LockedRef => [required, String(inner.find((scope) => scope[required])?.[required]?.version ?? '')])
         .filter(([, version]) => isNumbered(version));
-      if (isNumbered(entry?.version)) found.push({ name, version: String(entry.version), requires });
+      if (isNumbered(entry?.version)) {
+        found.push({ name, version: String(entry.version), requires });
+        if (scopes.length === 1) top.add(`${name}\n${entry.version}`);
+      }
       walk(entry?.dependencies, inner);
     }
   };
   walk(lock.dependencies, [lock.dependencies ?? {}]);
-  return unique('npm', found);
+  return unique('npm', found).map((pkg) => (top.has(`${pkg.name}\n${pkg.version}`) ? pkg : { ...pkg, direct: false }));
 }
 
 /** pnpm-lock.yaml: package keys are `/name/1.2.3` (v5), `/name@1.2.3` (v6) or `name@1.2.3` (v9), with an optional `(peer)` suffix. */
@@ -173,21 +192,42 @@ function parseYarnLock(text: string): LockedPackage[] {
 
   // The name ends at the first `@` past a scope: the range can hold more (`typescript@patch:typescript@npm%3A^5.4.0#…`, berry's own patch of a package).
   const nameOf = (spec: string) => (spec.indexOf('@', 1) > 0 ? spec.slice(0, spec.indexOf('@', 1)) : null);
-  const isPackage = (candidate: Block) => /^\d/.test(candidate.version) && candidate.specs[0] !== '__metadata' && !candidate.specs.some((spec) => spec.includes('@workspace:'));
+  const rangeOf = (spec: string) => spec.slice(spec.indexOf('@', 1) + 1);
+  /** The package a block pins: under an alias (`mine@npm:left-pad@^1.3.0`), the one the alias stands for. */
+  const packageOf = (candidate: Block) => {
+    const asked = nameOf(candidate.specs[0]);
+    const range = asked ? rangeOf(candidate.specs[0]) : '';
+    return (range.startsWith('npm:') ? nameOf(range.slice('npm:'.length)) : null) ?? asked;
+  };
+  // The project's own: its workspaces, and the folders it links (`portal:`, `link:`), which berry gives a version that is none.
+  const isOwn = (candidate: Block) => candidate.version === '0.0.0-use.local' || candidate.specs.some((spec) => spec.includes('@workspace:'));
+  const isPackage = (candidate: Block) => /^\d/.test(candidate.version) && candidate.specs[0] !== '__metadata' && !isOwn(candidate) && packageOf(candidate) !== null;
   const bySpec = new Map<string, Block>();
-  for (const candidate of blocks) if (isPackage(candidate)) for (const spec of candidate.specs) bySpec.set(spec, candidate);
+  const byName = new Map<string, Block[]>();
+  for (const candidate of blocks) {
+    if (!isPackage(candidate)) continue;
+    for (const spec of candidate.specs) bySpec.set(spec, candidate);
+    for (const name of new Set(candidate.specs.map(nameOf))) if (name) byName.set(name, [...(byName.get(name) ?? []), candidate]);
+  }
   const refs = (from: Block): LockedRef[] => from.requires
-    // Berry writes `pkg@npm:^1.0.0` in the header, and at times only the range in what requires it.
-    .map((spec) => bySpec.get(spec) ?? bySpec.get(spec.replace(/@(?!.*@)/, '@npm:')))
-    .filter((target): target is Block => target !== undefined)
-    .map((target) => [nameOf(target.specs[0])!, target.version]);
+    // Berry writes `pkg@npm:^1.0.0` in the header, and at times only the range in what requires it. A range no header
+    // has is one the project overrides (`resolutions`): it gets whichever version of the name is pinned.
+    .flatMap((spec) => {
+      const target = bySpec.get(spec) ?? bySpec.get(spec.replace(/@(?!.*@)/, '@npm:'));
+      return target ? [target] : byName.get(nameOf(spec) ?? '') ?? [];
+    })
+    .map((target) => [packageOf(target)!, target.version]);
 
-  // Berry lists the project and its workspaces as blocks of their own; classic does not say what the project asks for.
-  const workspaces = blocks.filter((candidate) => candidate.specs.some((spec) => spec.includes('@workspace:')));
-  const direct = new Set(workspaces.flatMap(refs).map((ref) => ref.join('\n')));
-  return unique('npm', blocks.filter((candidate) => isPackage(candidate) && nameOf(candidate.specs[0])).map((candidate) => {
-    const name = nameOf(candidate.specs[0])!;
-    return { name, version: candidate.version, requires: refs(candidate), ...(workspaces.length > 0 ? { direct: direct.has(`${name}\n${candidate.version}`) } : {}) };
+  // Berry lists the project and its workspaces as blocks of their own. Classic does not say what the project asks
+  // for, but keeps the ranges each version was resolved for, to match with the ones the manifests declare.
+  const own = blocks.filter(isOwn);
+  const direct = new Set(own.flatMap(refs).map((ref) => ref.join('\n')));
+  return unique('npm', blocks.filter(isPackage).map((candidate) => {
+    const name = packageOf(candidate)!;
+    return {
+      name, version: candidate.version, requires: refs(candidate),
+      ...(own.length > 0 ? { direct: direct.has(`${name}\n${candidate.version}`) } : { ranges: candidate.specs.map(rangeOf) }),
+    };
   }));
 }
 
@@ -217,33 +257,57 @@ function tomlArrayBody(table: string, key: string): string {
 function parseTomlPackages(ecosystem: LockedPackage['ecosystem'], flavor: 'cargo' | 'poetry' | 'uv'): Parser {
   const normal = (name: string) => (ecosystem === 'pypi' ? name.toLowerCase().replace(/[-_.]+/g, '-') : name);
   return (text) => {
-    interface Block { name: string; version: string; wants: [name: string, version: string | null][]; project: boolean }
+    type Want = [name: string, version: string | null, extras?: string[]];
+    interface Block { name: string; version: string; wants: Want[]; project: boolean; extras?: Map<string, Want[]> }
     const blocks: Block[] = [];
-    for (const block of text.split(/^\[\[package\]\]\s*$/m).slice(1)) {
+    const quoted = (list: string) => [...list.matchAll(/"([^"]+)"/g)].map((match) => normal(match[1]));
+    const inline = (source: string): Want[] => [...source.matchAll(/\{[^}]*\}/g)].map((entry): Want => [
+      /\bname\s*=\s*"([^"]+)"/.exec(entry[0])?.[1] ?? '',
+      /\bversion\s*=\s*"([^"]+)"/.exec(entry[0])?.[1] ?? null,
+      quoted(/\bextra\s*=\s*\[([^\]]*)\]/.exec(entry[0])?.[1] ?? ''),
+    ]);
+    const [preamble, ...packages] = text.split(/^\[\[package\]\]\s*$/m);
+    for (const block of packages) {
       // Only the table's own keys: stop at the next table of any kind.
       const [own, ...tables] = block.split(/^\[/m);
       const name = /^name\s*=\s*"([^"]+)"/m.exec(own)?.[1];
       const version = /^version\s*=\s*"([^"]+)"/m.exec(own)?.[1];
-      if (!name || !version) continue;
+      const project = flavor === 'cargo' ? !/^source\s*=/m.test(own) : flavor === 'uv' && /^source\s*=\s*\{\s*(virtual|editable)\s*=/m.test(own);
+      // A project whose version is worked out when it is built is listed without one.
+      if (!name || (!version && !project)) continue;
       const table = (title: string) => tables.find((candidate) => candidate.startsWith(`${title}]`)) ?? '';
-      const inline = (source: string): Block['wants'] => [...source.matchAll(/\{[^}]*\}/g)]
-        .map((entry): [string, string | null] => [/\bname\s*=\s*"([^"]+)"/.exec(entry[0])?.[1] ?? '', /\bversion\s*=\s*"([^"]+)"/.exec(entry[0])?.[1] ?? null]);
-      let wants: Block['wants'] = [];
-      let project = false;
+      let wants: Want[] = [];
+      let extras: Block['extras'];
       if (flavor === 'cargo') {
         // `"name"`, `"name 1.2.3"` when several versions are pinned, `"name 1.2.3 (registry+…)"`.
         wants = [...tomlArrayBody(own, 'dependencies').matchAll(/"([^"\s]+)(?:\s+([^"\s]+))?[^"]*"/g)].map((match) => [match[1], match[2] ?? null]);
-        project = !/^source\s*=/m.test(own);
       } else if (flavor === 'uv') {
-        project = /^source\s*=\s*\{\s*(virtual|editable)\s*=/m.test(own);
         wants = inline(tomlArrayBody(own, 'dependencies'));
+        const optional = table('package.optional-dependencies');
         // What the project asks for only in a group or an extra is asked for all the same.
-        if (project) wants.push(...inline(table('package.dev-dependencies')), ...inline(table('package.optional-dependencies')));
+        if (project) wants.push(...inline(table('package.dev-dependencies')), ...inline(optional));
+        // What a package requires only under an extra (`h2` under `http2`), for when something asks for it with that extra.
+        else extras = new Map([...optional.matchAll(/^("?)([\w.-]+)\1\s*=\s*\[/gm)].map((match) => [normal(match[2]), inline(tomlArrayBody(optional.slice(match.index), `${match[1]}${match[2].replace(/\./g, '\\.')}${match[1]}`))]));
       } else {
-        // `[package.dependencies]`: `name = ">=1.0"`, `name = { version = "…" }`.
-        wants = [...table('package.dependencies').matchAll(/^"?([A-Za-z0-9][A-Za-z0-9._-]*)"?\s*=/gm)].map((match) => [match[1], null]);
+        // `[package.dependencies]`: `name = ">=1.0"`, `name = { version = "…" }`; older lockfiles give the second a table of its own.
+        wants = [
+          ...[...table('package.dependencies').matchAll(/^"?([A-Za-z0-9][A-Za-z0-9._-]*)"?\s*=/gm)].map((match) => match[1]),
+          ...tables.map((candidate) => /^package\.dependencies\."?([A-Za-z0-9][A-Za-z0-9._-]*)"?\]/.exec(candidate)?.[1] ?? ''),
+        ].map((wanted): Want => [wanted, null]);
       }
-      blocks.push({ name, version, wants: wants.filter(([wanted]) => wanted), project });
+      blocks.push({ name, version: version ?? '', wants: wants.filter(([wanted]) => wanted), project, ...(extras ? { extras } : {}) });
+    }
+    if (flavor === 'uv') {
+      // A workspace with no project at its root keeps what the root asks for ahead of the packages.
+      const groups = preamble.split(/^\[/m).filter((candidate) => candidate.startsWith('manifest.dependency-groups]'));
+      if (groups.length > 0) blocks.push({ name: '', version: '', wants: groups.flatMap(inline).filter(([wanted]) => wanted), project: true });
+      // A package requires what one of its extras adds once anything in the lockfile asks for it with that extra.
+      const active = new Map<string, Set<string>>();
+      const note = (wants: Want[]) => {
+        for (const [wanted, , asked] of wants) for (const extra of asked ?? []) active.set(normal(wanted), (active.get(normal(wanted)) ?? new Set()).add(extra));
+      };
+      for (const block of blocks) { note(block.wants); for (const wants of block.extras?.values() ?? []) note(wants); }
+      for (const block of blocks) for (const extra of active.get(normal(block.name)) ?? []) block.wants.push(...(block.extras?.get(extra) ?? []));
     }
 
     const versions = new Map<string, Block[]>();
@@ -279,8 +343,8 @@ function parseGoSum(text: string): LockedPackage[] {
  * folder): what it requires is asked for by the project, and it is not listed.
  */
 function parseGemfileLock(text: string): LockedPackage[] {
-  // "1.15.5-x86_64-linux": the platform is not part of the version.
-  const withoutPlatform = (version: string) => version.replace(/-(x86|x64|arm|aarch|universal|java|mingw|mswin|musl).*$/, '');
+  // "1.15.5-x86_64-linux": the platform is not part of the version, which is written without a `-` of its own.
+  const withoutPlatform = (version: string) => version.replace(/-.*$/, '');
   const specs: { name: string; version: string; wants: string[]; own: boolean }[] = [];
   const asked = new Set<string>();
   let section = '';

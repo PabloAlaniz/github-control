@@ -576,6 +576,148 @@ urllib3==2.2.3
     expect(tree('requirements.txt', 'flask==3.0.3\nrequests==2.32.3\n')).toEqual({ 'flask@3.0.3': undefined, 'requests@2.32.3': undefined });
   });
 
+  it('follows an extra in uv.lock only where something asks for the package with it', () => {
+    const pkg = (name: string, version: string, rest = '') => `[[package]]\nname = "${name}"\nversion = "${version}"\nsource = { registry = "https://pypi.org/simple" }\n${rest}\n`;
+    const lock = [
+      '[[package]]\nname = "app"\nversion = "0.1.0"\nsource = { virtual = "." }\ndependencies = [\n    { name = "httpx", extra = ["http2"] },\n    { name = "hypercorn" },\n]\n',
+      pkg('httpx', '0.28.0', 'dependencies = [\n    { name = "idna" },\n]\n\n[package.optional-dependencies]\nhttp2 = [\n    { name = "h2" },\n]\nsocks = [\n    { name = "socksio" },\n]\n'),
+      pkg('hypercorn', '0.17.3', 'dependencies = [{ name = "h2" }]\n'),
+      pkg('h2', '4.1.0'), pkg('idna', '3.10'), pkg('socksio', '1.0.0'),
+    ].join('\n');
+
+    // httpx needs h2 because the project asks for `httpx[http2]`: removing hypercorn does not take h2 away. Nobody asked for `socks`.
+    expect(tree('uv.lock', lock)).toEqual({
+      'h2@4.1.0': [], 'httpx@0.28.0*': ['h2@4.1.0', 'idna@3.10'], 'hypercorn@0.17.3*': ['h2@4.1.0'], 'idna@3.10': [], 'socksio@1.0.0': [],
+    });
+  });
+
+  it('takes as the project a uv workspace member with no version of its own, and the groups of a root that is no project', () => {
+    const lock = [
+      'version = 1\n\n[manifest]\nmembers = [\n    "api",\n]\n\n[manifest.dependency-groups]\ndev = [{ name = "pytest" }]\n',
+      // `dynamic = ["version"]`: listed without one.
+      '[[package]]\nname = "api"\nsource = { editable = "packages/api" }\ndependencies = [\n    { name = "flask" },\n]\n',
+      '[[package]]\nname = "flask"\nversion = "3.1.0"\nsource = { registry = "https://pypi.org/simple" }\ndependencies = [{ name = "click" }]\n',
+      '[[package]]\nname = "click"\nversion = "8.1.7"\nsource = { registry = "https://pypi.org/simple" }\n',
+      '[[package]]\nname = "pytest"\nversion = "8.3.0"\nsource = { registry = "https://pypi.org/simple" }\n',
+    ].join('\n');
+
+    expect(tree('uv.lock', lock)).toEqual({ 'click@8.1.7': [], 'flask@3.1.0*': ['click@8.1.7'], 'pytest@8.3.0*': [] });
+  });
+
+  it('reads the requirements an old poetry.lock gives a table of their own', () => {
+    const lock = [
+      '[[package]]\nname = "pluggy"\nversion = "0.13.1"\n\n[package.dependencies]\n[package.dependencies.importlib-metadata]\nversion = ">=0.12"\npython = "<3.8"\n',
+      '[[package]]\nname = "importlib-metadata"\nversion = "4.8.3"\n\n[package.dependencies]\nzipp = ">=0.5"\n',
+      '[[package]]\nname = "zipp"\nversion = "3.6.0"\n',
+    ].join('\n');
+
+    expect(tree('poetry.lock', lock)).toEqual({ 'importlib-metadata@4.8.3': ['zipp@3.6.0'], 'pluggy@0.13.1': ['importlib-metadata@4.8.3'], 'zipp@3.6.0': [] });
+  });
+
+  it('reads what yarn berry overrides, links and renames for what it is', () => {
+    const lock = `__metadata:
+  version: 8
+
+"app@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "app@workspace:."
+  dependencies:
+    debug: "npm:^4.3.0"
+    local-lib: "portal:./local-lib"
+    mine: "npm:left-pad@^1.3.0"
+    ms: "npm:2.1.2"
+  languageName: unknown
+  linkType: soft
+
+"debug@npm:^4.3.0":
+  version: 4.4.3
+  resolution: "debug@npm:4.4.3"
+  dependencies:
+    ms: "npm:^2.1.3"
+  languageName: node
+  linkType: hard
+
+"local-lib@portal:./local-lib::locator=app%40workspace%3A.":
+  version: 0.0.0-use.local
+  resolution: "local-lib@portal:./local-lib::locator=app%40workspace%3A."
+  dependencies:
+    wrappy: "npm:^1.0.2"
+  languageName: node
+  linkType: soft
+
+"mine@npm:left-pad@^1.3.0":
+  version: 1.3.0
+  resolution: "left-pad@npm:1.3.0"
+  languageName: node
+  linkType: hard
+
+"ms@npm:2.1.2":
+  version: 2.1.2
+  resolution: "ms@npm:2.1.2"
+  languageName: node
+  linkType: hard
+
+"wrappy@npm:^1.0.2":
+  version: 1.0.2
+  resolution: "wrappy@npm:1.0.2"
+  languageName: node
+  linkType: hard
+`;
+    expect(tree('yarn.lock', lock)).toEqual({
+      // `resolutions` pins ms at 2.1.2: debug asks for a range no entry is headed by, and still requires it.
+      'debug@4.4.3*': ['ms@2.1.2'],
+      // An alias is the package it stands for.
+      'left-pad@1.3.0*': [],
+      'ms@2.1.2*': [],
+      // A linked folder is the project's own: not a package, and what it requires is asked for.
+      'wrappy@1.0.2*': [],
+    });
+  });
+
+  it('keeps the ranges a classic yarn.lock resolved each version for, to tell which one the project asks for', () => {
+    const lock = '"debug@^4.3.0":\n  version "4.4.3"\n  dependencies:\n    ms "^2.1.3"\n\ndebug@2.6.9:\n  version "2.6.9"\n\n"mine@npm:left-pad@^1.3.0":\n  version "1.3.0"\n\n"ms@^2.1.1", "ms@^2.1.3":\n  version "2.1.3"\n';
+
+    expect(parseLockfile('yarn.lock', lock).map((pkg) => [`${pkg.name}@${pkg.version}`, pkg.ranges, pkg.direct])).toEqual([
+      ['debug@2.6.9', ['2.6.9'], undefined], ['debug@4.4.3', ['^4.3.0'], undefined],
+      ['left-pad@1.3.0', ['npm:left-pad@^1.3.0'], undefined], ['ms@2.1.3', ['^2.1.1', '^2.1.3'], undefined],
+    ]);
+  });
+
+  it('knows a version only nested in a package-lock.json v1 is not what the project asks for', () => {
+    const lock = JSON.stringify({ lockfileVersion: 1, dependencies: {
+      debug: { version: '4.4.3', requires: { ms: '^2.1.3' } },
+      ms: { version: '2.1.3' },
+      send: { version: '0.18.0', requires: { debug: '2.6.9' }, dependencies: { debug: { version: '2.6.9', requires: { ms: '2.0.0' }, dependencies: { ms: { version: '2.0.0' } } } } },
+    } });
+
+    expect(parseLockfile('package-lock.json', lock).map((pkg) => [`${pkg.name}@${pkg.version}`, pkg.direct])).toEqual([
+      ['debug@2.6.9', false], ['debug@4.4.3', undefined], ['ms@2.0.0', false], ['ms@2.1.3', undefined], ['send@0.18.0', undefined],
+    ]);
+  });
+
+  it('takes a NuGet package for one however two frameworks spell it, and a gem without whatever platform it is built for', () => {
+    const nuget = JSON.stringify({ version: 1, dependencies: {
+      'net8.0': { 'Serilog': { type: 'Direct', resolved: '4.0.0', dependencies: { 'newtonsoft.json': '13.0.3' } }, 'Newtonsoft.Json': { type: 'Transitive', resolved: '13.0.3' } },
+      'net9.0': { 'serilog': { type: 'Direct', resolved: '4.0.0', dependencies: { 'Newtonsoft.Json': '13.0.3' } }, 'newtonsoft.json': { type: 'Transitive', resolved: '13.0.3' } },
+    } });
+    expect(tree('packages.lock.json', nuget)).toEqual({ 'Newtonsoft.Json@13.0.3': [], 'Serilog@4.0.0*': ['Newtonsoft.Json@13.0.3'] });
+
+    const gems = 'GEM\n  remote: https://rubygems.org/\n  specs:\n    sass-embedded (1.69.5-riscv64-linux-gnu)\n    nokogiri (1.16.0-x86_64-linux)\n\nDEPENDENCIES\n  sass-embedded\n';
+    expect(rows('Gemfile.lock', gems)).toEqual(['rubygems:nokogiri@1.16.0', 'rubygems:sass-embedded@1.69.5']);
+  });
+
+  it('does not take what a compiled requirements file says of a package from a URL for the one above it', () => {
+    const lock = [
+      '# This file is autogenerated by pip-compile', 'blinker==1.9.0', '    # via flask',
+      'click @ https://files.example.org/click-8.1.7-py3-none-any.whl', '    # via', '    #   -r requirements.in', '    #   flask',
+      'flask==3.1.0 \\', '    --hash=sha256:aaaa', '    # via -r requirements.in',
+      'six==1.17.0', '    # via click',
+    ].join('\n');
+
+    // blinker is only flask's; six is only required by click, which the file names without listing it.
+    expect(tree('requirements.txt', lock)).toEqual({ 'blinker@1.9.0': [], 'flask@3.1.0*': ['blinker@1.9.0'], 'six@1.17.0': [] });
+  });
+
   it('records no tree for go.sum and gradle.lockfile', () => {
     expect(tree('go.sum', 'go.uber.org/zap v1.27.0 h1:x=\n')).toEqual({ 'go.uber.org/zap@v1.27.0': undefined });
     expect(tree('gradle.lockfile', 'org.slf4j:slf4j-api:2.0.13=runtimeClasspath\n')).toEqual({ 'org.slf4j:slf4j-api@2.0.13': undefined });
@@ -670,6 +812,34 @@ describe('lockfile signal', () => {
     });
   });
 
+  it('asks the manifests a lockfile stands for what the project asks for, each lockfile its own', async () => {
+    const file = (text: string) => ({ content: b64(text), size: text.length });
+    const data: any = await collect(octokit({
+      // The lockfile of the root says what its project asks for; the one of the site does not, and its package.json does.
+      'package.json': file(JSON.stringify({ dependencies: { minimist: '^1.2.0', debug: '^2.0.0' } })),
+      'package-lock.json': file(JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: { minimist: '^1.2.0' } }, 'node_modules/minimist': { version: '1.2.8' } } })),
+      'website/package.json': file(JSON.stringify({ dependencies: { send: '0.18.0', debug: '^4.3.0' } })),
+      'website/yarn.lock': file('"debug@^4.3.0":\n  version "4.4.3"\n\ndebug@2.6.9:\n  version "2.6.9"\n\nsend@0.18.0:\n  version "0.18.0"\n  dependencies:\n    debug "2.6.9"\n'),
+    }));
+
+    expect(data.items.map((row: string[]) => row.slice(1).join('@'))).toEqual(['minimist@1.2.8', 'debug@2.6.9', 'debug@4.4.3', 'send@0.18.0']);
+    // debug 2.6.9 is send's: the site asks for ^4.3.0, and what the root declares is not the site's business.
+    expect(data.graph.roots).toEqual([0, 2, 3]);
+    expect(data.graph.impact).toEqual([['npm', 'send', 2, 2], ['npm', 'debug', 1, 1], ['npm', 'minimist', 1, 1]]);
+  });
+
+  it('does not take a list of pins written out of the lockfile next to it for what the project asks for', async () => {
+    const file = (text: string) => ({ content: b64(text), size: text.length });
+    const data: any = await collect(octokit({
+      'pyproject.toml': file('[project]\nname = "api"\ndependencies = ["httpx>=0.27"]\n'),
+      'poetry.lock': file('[[package]]\nname = "httpx"\nversion = "0.27.2"\n\n[package.dependencies]\nanyio = "*"\n\n[[package]]\nname = "anyio"\nversion = "4.6.0"\n'),
+      'requirements.txt': file('anyio==4.6.0 ; python_version >= "3.12"\nhttpx==0.27.2 ; python_version >= "3.12"\n'),
+    }));
+
+    expect(data.lockfiles).toEqual(['poetry.lock', 'requirements.txt']);
+    expect(data.graph).toMatchObject({ roots: [1], impact: [['pypi', 'httpx', 2, 2]] });
+  });
+
   it('reports a repo without lockfiles as having none', async () => {
     expect(await collect(octokit({ 'README.md': { content: b64('hi'), size: 2 } }))).toEqual({
       lockfiles: [], total: 0, ecosystems: {}, truncated: false, items: [], graph: null,
@@ -682,5 +852,21 @@ describe('lockfile signal', () => {
     expect(data.total).toBe(5200);
     expect(data.truncated).toBe(true);
     expect(data.items).toHaveLength(5000);
+  });
+
+  it('keeps what each dependency brings of a tree past the limit, and not a tree cut short to simulate on', async () => {
+    const packages: Record<string, any> = {
+      '': { dependencies: { aaa: '*', 'zzz-root': '*' } },
+      'node_modules/aaa': { version: '1.0.0', dependencies: { 'bbb-shared': '*' } },
+      'node_modules/bbb-shared': { version: '1.0.0' },
+      // Past the cut, and it requires a package before it: a tree without it would say bbb-shared leaves with aaa.
+      'node_modules/zzz-root': { version: '1.0.0', dependencies: { 'bbb-shared': '*' } },
+    };
+    for (let i = 0; i < 5000; i++) packages[`node_modules/c${String(i).padStart(4, '0')}`] = { version: '1.0.0' };
+    const many = JSON.stringify({ lockfileVersion: 3, packages });
+    const data = await collect(octokit({ 'package-lock.json': { content: b64(many), size: many.length } })) as any;
+
+    expect(data.truncated).toBe(true);
+    expect(data.graph).toEqual({ ecosystems: ['npm'], impact: [['npm', 'aaa', 2, 1], ['npm', 'zzz-root', 2, 1]] });
   });
 });
