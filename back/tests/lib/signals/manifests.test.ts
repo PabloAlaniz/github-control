@@ -402,7 +402,8 @@ describe('runtimes', () => {
     expect(runtimeRelease('python', '^3.10')).toBe('3.10');
     expect(runtimeRelease('python', '3')).toBeNull();
     expect(runtimeRelease('python', 'pypy3.9-7.3.9')).toBe('3.9');
-    expect(runtimeRelease('python', '>=2.7')).toBeNull();
+    expect(runtimeRelease('python', '>=2.7')).toBe('2.7');
+    expect(runtimeRelease('python', '1.5')).toBeNull();
     expect(runtimeRelease('go', '1.22.3')).toBe('1.22');
     expect(runtimeRelease('go', '1')).toBeNull();
   });
@@ -522,6 +523,40 @@ describe('runtimes', () => {
       { name: 'node', version: '24', source: '.github/workflows/ci.yml', role: 'runs' },
     ]);
     expect(node).toMatchObject({ runs: ['22', '24'], runsIn: ['.nvmrc', '.github/workflows/ci.yml'] });
+  });
+
+  it('dates the releases that ended long ago, Python 2 included', () => {
+    expect(runtimeStatus({ name: 'node', version: '8.17.0', source: '.nvmrc' })).toMatchObject({ release: '8', eolDate: '2019-12-31' });
+    expect(runtimeStatus({ name: 'node', version: '>=6', source: 'package.json' }, { runs: ['10', '6'] })).toMatchObject({ eolDate: '2021-04-30', minEolDate: '2019-04-30' });
+    expect(python('2.7.18')).toMatchObject({ release: '2.7', supports: '2.7', eolDate: '2020-01-01' });
+    expect(python('>=2.7,<3')).toMatchObject({ supports: '2.7', eolDate: '2020-01-01' });
+    expect(python('^2.7')).toMatchObject({ supports: '2.7', eolDate: '2020-01-01' });
+    expect(python('<3')).toMatchObject({ supports: '2.7' });
+    // Still open at the top: what runs is not known from it.
+    expect(python('>=2.7')).toMatchObject({ supports: '2.7+', open: true, eolDate: null, minEolDate: '2020-01-01' });
+    expect(python('>=2.7, !=3.0.*, <3.9')).toMatchObject({ supports: '2.7 - 3.8', eolDate: '2024-10-07', minEolDate: '2020-01-01' });
+    // A date still not known leaves a mixed set open, as before.
+    expect(runtimeStatus({ name: 'node', version: '>=18', source: 'x' }, { runs: ['8', '99'] }).eolDate).toBeNull();
+  });
+
+  it('reads no release from an alias of Node that names none, and one from a range written the Ruby way', () => {
+    expect(node('lts/-1').release).toBeNull();
+    expect(node('lts/Hydrogen').release).toBe('18');
+    expect(node('~>20')).toMatchObject({ supports: '20', open: false });
+    expect(node('~> 20.1')).toMatchObject({ supports: '20', open: false });
+  });
+
+  it('does not let a deeper file say what runs when the one at the root names no release', () => {
+    const [nodeRuntime] = dedupeRuntimes([
+      { name: 'node', version: 'lts/*', source: '.nvmrc', role: 'runs' },
+      { name: 'node', version: '14', source: 'services/legacy/Dockerfile', role: 'runs' },
+    ]);
+    expect(nodeRuntime).toMatchObject({ runs: [], runsIn: [] });
+    // The workflows still count for the whole repo.
+    expect(dedupeRuntimes([
+      { name: 'node', version: 'lts/*', source: '.nvmrc', role: 'runs' },
+      { name: 'node', version: '22', source: '.github/workflows/ci.yml', role: 'runs' },
+    ])[0]).toMatchObject({ runs: ['22'], runsIn: ['.github/workflows/ci.yml'] });
   });
 
   it('judges a declaration alone as before, and ignores what is not a release in what runs', () => {

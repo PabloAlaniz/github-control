@@ -115,6 +115,24 @@ describe('dependencies', () => {
       ]);
     });
 
+    it('works out the dates of stored runtimes again wherever they are read, not only in the inventory', async () => {
+      // Stored when releases this old had no date: the signals of the repo and its list say what the inventory says.
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [], runtimes: [
+        { name: 'node', version: '8', source: '.nvmrc', role: 'runs', release: '8', runs: ['8'], runsIn: ['.nvmrc'], eolDate: null, minEolDate: null },
+        { name: 'python', version: '2.7.18', source: '.python-version', role: 'runs', release: null, runs: ['2.7'], runsIn: ['.python-version'], eolDate: null, minEolDate: null },
+      ] });
+
+      const inventory = await (await request('/api/dependencies')).json();
+      const detail = await (await request('/api/repos/acme/a/signals')).json();
+      const list = await (await request('/api/repos')).json();
+
+      const dates = (runtimes: any[]) => runtimes.map((runtime) => [runtime.name, runtime.release, runtime.eolDate]);
+      const expected = [['node', '8', '2019-12-31'], ['python', '2.7', '2020-01-01']];
+      expect(dates(inventory.runtimes)).toEqual(expected);
+      expect(dates(detail.signals.dependencies.runtimes)).toEqual(expected);
+      expect(dates(list.find((repo: any) => repo.full_name === 'acme/a').signals.dependencies.runtimes)).toEqual(expected);
+    });
+
     it('returns empty lists when nothing was synced', async () => {
       expect(await (await request('/api/dependencies')).json()).toEqual({
         repos_synced: 0, locked: { repos: 0, packages: 0 }, latest_versions: { enabled: false, repos_checked: 0 }, packages: [], runtimes: [],

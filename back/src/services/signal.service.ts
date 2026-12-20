@@ -2,6 +2,7 @@ import type { AppContext } from '../application/context';
 import type { SignalRecord } from '../application/ports/storage';
 import { policyBaseline, resolvePolicy } from '../domain/policy';
 import { getOctokit } from '../lib/github/client';
+import { refreshRuntimes } from '../lib/signals/runtimes';
 import { SIGNAL_COLLECTORS, SIGNAL_KINDS, createSignalContext, type SignalKind, type SignalData } from '../lib/signals';
 
 export type SignalSyncResult =
@@ -60,6 +61,8 @@ export function groupSignals(records: SignalRecord[], { summary = false } = {}):
     const signals = byRepo.get(record.full_name) ?? {};
     // `graph` (the tree of a lockfile) is only read by what works on it: it is in no listing, and not in the detail either.
     const { items, graph, ...rest } = record.data;
+    // Runtimes are worked out again from what was read, so chips, cards and alerts agree with the inventory between syncs.
+    if (record.kind === 'dependencies' && Array.isArray(rest.runtimes)) rest.runtimes = refreshRuntimes(rest.runtimes);
     signals[record.kind] = { ...(summary ? rest : { ...rest, ...(items === undefined ? {} : { items }) }), checked_at: record.checked_at };
     byRepo.set(record.full_name, signals);
   }

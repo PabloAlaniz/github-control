@@ -23,7 +23,7 @@ const isWorkflow = (path: string) => WORKFLOW.test(path);
 export function findRuntimeFiles(paths: string[], dockerfiles = 2, workflows = 5): string[] {
   const depth = (path: string) => path.split('/').length;
   const images = paths
-    .filter((path) => DOCKERFILE.test(path.split('/').pop() ?? '') && !EXCLUDED_DIR.test(path) && depth(path) <= 3)
+    .filter((path) => DOCKERFILE.test(path.split('/').pop() ?? '') && !/\.dockerignore$/i.test(path) && !EXCLUDED_DIR.test(path) && depth(path) <= 3)
     .sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))
     .slice(0, dockerfiles);
   const flows = paths.filter(isWorkflow).sort((a, b) => a.localeCompare(b)).slice(0, workflows);
@@ -117,7 +117,8 @@ function parseWorkflow(text: string): Found[] {
   const scalars = (value: unknown): string[] => (Array.isArray(value) ? value.flatMap(scalars)
     : typeof value === 'number' ? [String(value)]
     : typeof value !== 'string' ? []
-    : value.includes('${{') ? [value.trim()] : value.split(/[\s,]+/).filter(Boolean));
+    // One version per line (`python-version: |`); a line is taken whole, so `>= 18` stays the range it is.
+    : value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
 
   for (const job of Object.values(workflow?.jobs ?? {}) as any[]) {
     if (!job || typeof job !== 'object') continue;

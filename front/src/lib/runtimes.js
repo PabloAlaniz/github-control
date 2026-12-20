@@ -41,6 +41,8 @@ export function groupRuntimes(runtimes) {
             minEolDate: runtime.minEolDate ?? null, minEol: runtime.min_eol ?? null,
             declarations: [],
         };
+        // "20" where one repo runs it and another only declares it: known to run only when all of them do.
+        group.ran = group.ran && ran;
         group.declarations.push(runtime);
         releases.set(key, group);
         byName.set(runtime.name, releases);

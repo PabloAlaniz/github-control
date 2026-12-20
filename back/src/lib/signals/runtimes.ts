@@ -7,11 +7,13 @@ import type { RuntimeDecl } from './manifests';
  */
 const EOL_DATES: Record<string, Record<string, string>> = {
   node: {
+    '4': '2018-04-30', '5': '2016-06-30', '6': '2019-04-30', '7': '2017-06-30', '8': '2019-12-31', '9': '2018-06-30', '10': '2021-04-30', '11': '2019-06-30',
     '12': '2022-04-30', '13': '2020-06-01', '14': '2023-04-30', '15': '2021-06-01', '16': '2023-09-11', '17': '2022-06-01',
     '18': '2025-04-30', '19': '2023-06-01', '20': '2026-04-30', '21': '2024-06-01', '22': '2027-04-30', '23': '2025-06-01',
     '24': '2028-04-30', '25': '2026-06-01', '26': '2029-04-30',
   },
   python: {
+    '2.6': '2013-10-29', '2.7': '2020-01-01', '3.0': '2009-06-27', '3.1': '2012-04-09', '3.2': '2016-02-20', '3.3': '2017-09-29', '3.4': '2019-03-18', '3.5': '2020-09-30',
     '3.6': '2021-12-23', '3.7': '2023-06-27', '3.8': '2024-10-07', '3.9': '2025-10-31', '3.10': '2026-10-31',
     '3.11': '2027-10-31', '3.12': '2028-10-31', '3.13': '2029-10-31', '3.14': '2030-10-31', '3.15': '2031-10-31',
   },
@@ -92,7 +94,7 @@ function spanOfRange(range: string, comparator: Comparator): Span | null {
     const hyphen = /^\s*v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?\s+-\s+v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?\s*$/.exec(alternative);
     const tokens = hyphen
       ? [['>=', hyphen[1], hyphen[2], hyphen[3]], ['<=', hyphen[4], hyphen[5], hyphen[6]]]
-      : [...alternative.matchAll(/(~=|===?|!=|>=|<=|>|<|\^|~)?\s*v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?[\w.+-]*/g)]
+      : [...alternative.matchAll(/(~=|~>|===?|!=|>=|<=|>|<|\^|~)?\s*v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?[\w.+-]*/g)]
         .map((match) => [match[1] ?? '', match[2], match[3], match[4]]);
     const spans = tokens.map(([operator, ...parts]) => comparator(operator as string, parts)).filter((span): span is Span => span !== null);
     if (spans.length > 0) alternatives.push(intersect(spans));
@@ -116,21 +118,33 @@ const nodeComparator: Comparator = (operator, [major, minor, patch]) => {
   }
 };
 
+/** Python's releases as plain numbers that keep their order across 2 and 3: 2.7 is 207, 3.12 is 312. */
+const PYTHON_MAJOR = 100;
+const LAST_PYTHON_2 = 2 * PYTHON_MAJOR + 7;
+const pythonRelease = (release: number) => `${Math.floor(release / PYTHON_MAJOR)}.${release % PYTHON_MAJOR}`;
+
 /**
- * Python: the release is the minor version of Python 3, counted as its
- * number. A limit on the major version ("<4", "^3.10") is no upper limit:
- * there is no Python 4 to stop at.
+ * Python: the release is the minor version, of Python 3 or of Python 2. A
+ * limit on the major version above ("<4", "^3.10") is no upper limit: there
+ * is no Python 4 to stop at. Below ("<3", "^2.7") it stops at 2.7, the last
+ * of Python 2.
  */
 const pythonComparator: Comparator = (operator, [major, minor, patch]) => {
-  if (operator === '!=' || Number(major) !== 3) return Number(major) >= 4 && (operator === '<' || operator === '<=') ? OPEN : null;
-  if (!isSet(minor)) return OPEN;
-  const release = Number(minor);
+  const below = operator === '<' || operator === '<=';
+  if (operator === '!=' || !isSet(major)) return null;
+  if (Number(major) >= 4) return below ? OPEN : null;
+  if (Number(major) !== 3 && Number(major) !== 2) return null;
+  // "<3" is all of Python 2; ">=3", ">=2" and "<=3" say nothing of which release.
+  if (!isSet(minor)) return operator === '<' && Number(major) === 3 ? { min: null, max: LAST_PYTHON_2 } : OPEN;
+  const release = Number(major) * PYTHON_MAJOR + Number(minor);
+  const within = Number(major) === 2 ? LAST_PYTHON_2 : null;
   switch (operator) {
-    case '>=': case '>': case '^': return { min: release, max: null };
+    case '>=': case '>': return { min: release, max: null };
+    case '^': return { min: release, max: within };
     case '<=': return { min: null, max: release };
-    case '<': return { min: null, max: isZero(patch) ? release - 1 : release };
+    case '<': return { min: null, max: isZero(patch) ? (release === 3 * PYTHON_MAJOR ? LAST_PYTHON_2 : release - 1) : release };
     // "~=3.11" is "any 3.x from 3.11 on"; "~=3.11.2" stays within 3.11.
-    case '~=': return { min: release, max: isSet(patch) ? release : null };
+    case '~=': return { min: release, max: isSet(patch) ? release : within };
     default: return { min: release, max: release };
   }
 };
@@ -138,14 +152,15 @@ const pythonComparator: Comparator = (operator, [major, minor, patch]) => {
 /** What a declaration allows, per runtime. Go names the minimum version of the language, nothing more. */
 function spanOf(name: RuntimeDecl['name'], version: string): { span: Span; format: (release: number) => string } | null {
   if (name === 'node') {
-    const lts = /^\s*lts\/(\w+)/i.exec(version);
+    // `lts/iron` names a line; `lts/*`, `lts/-1` and the like name whichever is current.
+    const lts = /^\s*lts\/(\S*)/i.exec(version);
     const major = lts ? NODE_LTS[lts[1].toLowerCase()] : undefined;
     const span = lts ? (major ? { min: major, max: major } : null) : spanOfRange(version, nodeComparator);
     return span && { span, format: String };
   }
   if (name === 'python') {
     const span = spanOfRange(version.replace(/^\s*(cpython|pypy)-?/i, ''), pythonComparator);
-    return span && { span, format: (release) => `3.${release}` };
+    return span && { span, format: pythonRelease };
   }
   const go = /(\d+)\.(\d+)/.exec(version);
   return go && { span: { min: Number(go[2]), max: null }, format: (release) => `${go[1]}.${release}` };
@@ -235,12 +250,24 @@ export function dedupeRuntimes(decls: RuntimeDecl[]): RuntimeStatus[] {
     const own = decls.filter((decl) => decl.name === name);
     const declared = own.filter((decl) => decl.role !== 'runs').sort((a, b) => depth(a) - depth(b))[0];
 
-    const ran = own.filter((decl) => decl.role === 'runs').map((decl) => ({ decl, release: releaseThatRuns(decl) })).filter((entry) => entry.release !== null);
-    const local = ran.filter(({ decl }) => !repoWide(decl.source));
-    const top = Math.min(...local.map(({ decl }) => depth(decl)));
-    const kept = [...local.filter(({ decl }) => depth(decl) === top), ...ran.filter(({ decl }) => repoWide(decl.source))];
+    const chosen = own.filter((decl) => decl.role === 'runs');
+    // The shallowest file that chooses a version stands for the repo even when it names none (`lts/*`): a deeper one does not take its place.
+    const top = Math.min(...chosen.filter((decl) => !repoWide(decl.source)).map(depth));
+    const ran = chosen.map((decl) => ({ decl, release: releaseThatRuns(decl) })).filter((entry) => entry.release !== null);
+    const kept = [...ran.filter(({ decl }) => !repoWide(decl.source) && depth(decl) === top), ...ran.filter(({ decl }) => repoWide(decl.source))];
 
     const primary = declared ?? kept[0]?.decl ?? own[0];
     return runtimeStatus(primary, { runs: kept.map((entry) => entry.release), runsIn: kept.map((entry) => entry.decl.source) });
   });
+}
+
+/**
+ * Stored runtimes, worked out again from what was read of the repo: a change
+ * in how declarations are read, or a new row in the table of dates, shows
+ * without a new sync, wherever they are shown.
+ */
+export function refreshRuntimes(stored: unknown): (Record<string, any> & RuntimeStatus)[] {
+  return (Array.isArray(stored) ? stored : [])
+    .filter((runtime): runtime is Record<string, any> => !!runtime && typeof runtime === 'object' && ['node', 'python', 'go'].includes(runtime.name))
+    .map((runtime) => ({ ...runtime, ...runtimeStatus({ name: runtime.name, version: String(runtime.version ?? ''), source: String(runtime.source ?? '') }, runtime) }));
 }

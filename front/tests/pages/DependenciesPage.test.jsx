@@ -123,6 +123,28 @@ describe('DependenciesPage', () => {
         expect(table.queryByText('me/d')).not.toBeInTheDocument();
     });
 
+    it('opens one row of a runtime without opening another that starts at the same release', async () => {
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            runtimes: [
+                { repo: 'me/x', name: 'node', version: '20', source: '.nvmrc', release: '20', supports: '20', runs: ['20'], eolDate: '2026-04-30', eol: true },
+                { repo: 'me/y', name: 'node', version: '>=20', source: 'package.json', release: '20', supports: '20+', open: true, runs: [], eolDate: null, eol: null },
+                { repo: 'me/z', name: 'node', version: '20 - 22', source: 'package.json', release: '20', supports: '20 - 22', runs: [], eolDate: '2027-04-30', eol: false },
+            ],
+        }));
+        render(<DependenciesPage />);
+        const table = within(await screen.findByRole('table', { name: 'Runtimes' }));
+
+        fireEvent.click(table.getByRole('button', { name: '20+' }));
+
+        expect(table.getByRole('button', { name: '20+' })).toHaveAttribute('aria-expanded', 'true');
+        expect(table.getByRole('button', { name: '20' })).toHaveAttribute('aria-expanded', 'false');
+        expect(table.getByRole('button', { name: '20 - 22' })).toHaveAttribute('aria-expanded', 'false');
+        expect(table.getByText('me/y')).toBeInTheDocument();
+        expect(table.queryByText('me/x')).not.toBeInTheDocument();
+        expect(table.queryByText('me/z')).not.toBeInTheDocument();
+    });
+
     it('explains how to get data when nothing was synced', async () => {
         api.apiFetch.mockReturnValue(respond({ repos_synced: 0, packages: [], runtimes: [] }));
         render(<DependenciesPage />);

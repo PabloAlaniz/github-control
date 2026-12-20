@@ -140,7 +140,8 @@ function RuntimeTable({ runtimes }) {
                             </th>
                         </tr>
                         {runtime.releases.map(group => {
-                            const key = `${runtime.name}:${group.release}`;
+                            // What it runs or allows is what tells the groups of a runtime apart: several can start at one release.
+                            const key = `${runtime.name}:${group.supports}`;
                             return <RuntimeReleaseRow key={key} group={group} open={open.has(key)} onToggle={() => toggle(key)} />;
                         })}
                     </tbody>

@@ -64,6 +64,16 @@ describe('runtimes', () => {
         expect(node.eolRepos).toBe(1);
     });
 
+    it('says a release is what runs only when every repo of the row is known to run it', () => {
+        const [node] = groupRuntimes([
+            runtime('me/a', 'node', '20', { supports: '20', runs: ['20'] }),
+            // Declares exactly 20 in its manifest: nothing says it is what runs.
+            runtime('me/b', 'node', '20', { supports: '20', runs: [] }),
+            runtime('me/c', 'node', '22', { supports: '22', runs: ['22'] }),
+        ]);
+        expect(node.releases.map(r => [r.supports, r.ran, r.declarations.map(d => d.repo)])).toEqual([['20', false, ['me/a', 'me/b']], ['22', true, ['me/c']]]);
+    });
+
     it('returns nothing for no runtimes', () => {
         expect(groupRuntimes([])).toEqual([]);
     });

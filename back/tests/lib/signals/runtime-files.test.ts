@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { findRuntimeFiles, parseRuntimeFile } from '@back/lib/signals/runtime-files';
+import { dedupeRuntimes } from '@back/lib/signals/runtimes';
 
 const read = (path: string, text: string) => parseRuntimeFile(path, text).map((decl) => `${decl.name} ${decl.version}`);
 
@@ -7,7 +8,7 @@ describe('files that say what runs', () => {
   it('finds .tool-versions, the shallowest Dockerfiles and the first workflows', () => {
     expect(findRuntimeFiles([
       'src/index.ts', '.tool-versions', 'tools/.tool-versions', 'services/api/Dockerfile', 'Dockerfile', 'docker/worker.Dockerfile', 'Dockerfile.dev',
-      'a/b/c/Dockerfile', 'node_modules/x/Dockerfile', '.devcontainer/Dockerfile', 'examples/Dockerfile',
+      'a/b/c/Dockerfile', 'node_modules/x/Dockerfile', '.devcontainer/Dockerfile', 'examples/Dockerfile', 'Dockerfile.dockerignore',
       '.github/workflows/release.yaml', '.github/workflows/ci.yml', '.github/workflows/nested/x.yml', '.github/dependabot.yml',
     ])).toEqual(['.tool-versions', 'Dockerfile', 'Dockerfile.dev', '.github/workflows/ci.yml', '.github/workflows/release.yaml']);
     const many = Array.from({ length: 9 }, (_, index) => `.github/workflows/w${index}.yml`);
@@ -83,6 +84,23 @@ jobs:
             3.11
             3.12
 `)).toEqual(['node 18', 'node 20.x', 'node 22', 'node 24', 'python 3.13', 'go 1.22', 'node 21', 'python 3.11', 'python 3.12']);
+  });
+
+  it('takes a value of a workflow whole: a range with a space in it is not two versions', () => {
+    expect(read('.github/workflows/ci.yml', `jobs:
+  a:
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '>= 18'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.11
+            3.12
+`)).toEqual(['node >= 18', 'python 3.11', 'python 3.12']);
+    // A range says what is allowed, not which release ran.
+    expect(dedupeRuntimes(parseRuntimeFile('.github/workflows/ci.yml', "jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: '>= 18'\n"))[0].runs).toEqual([]);
   });
 
   it('leaves out what a workflow does not say itself', () => {
