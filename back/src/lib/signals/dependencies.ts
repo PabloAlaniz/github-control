@@ -41,7 +41,7 @@ export async function readManifests(ctx: SignalContext) {
     items.push(...parsed.dependencies);
     runtimeDecls.push(...parsed.runtimes);
     if (parsed.project) {
-      const modules = pythonModulesAt(tree, path);
+      const modules = pythonModulesAt(tree, path, parsed.project.name);
       if (modules.length > 0) provides.push({ ...parsed.project, modules });
     }
   }

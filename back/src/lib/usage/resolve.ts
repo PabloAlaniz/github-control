@@ -10,6 +10,9 @@
  */
 export type UsageRow = [ecosystem: string, module: string, files: number, sites: number, testFiles: number];
 
+/** Modules kept per repo, most imported first: past it the list is cut, and says nothing of the ones left out. */
+export const MAX_USAGE_ROWS = 3000;
+
 export interface PackageImports {
   /** Files, tests aside, that import it. */
   files: number;
@@ -48,7 +51,48 @@ const PYPI_MODULES: Record<string, string[]> = {
   pymupdf: ['fitz', 'pymupdf'],
   setuptools: ['setuptools', 'pkg_resources'],
   'msgpack-python': ['msgpack'],
-  'ruamel.yaml': ['ruamel.yaml'],
+  djangorestframework: ['rest_framework'],
+  'django-cors-headers': ['corsheaders'],
+  'django-filter': ['django_filters'],
+  'django-environ': ['environ'],
+  'django-crispy-forms': ['crispy_forms'],
+  'django-allauth': ['allauth'],
+  pymongo: ['pymongo', 'bson', 'gridfs'],
+  grpcio: ['grpc'],
+  'grpcio-tools': ['grpc_tools'],
+  'grpcio-status': ['grpc_status'],
+  gitpython: ['git'],
+  pygithub: ['github'],
+  pyserial: ['serial'],
+  pyusb: ['usb'],
+  'python-docx': ['docx'],
+  'python-pptx': ['pptx'],
+  'scikit-image': ['skimage'],
+  'opencv-contrib-python': ['cv2'],
+  'opencv-contrib-python-headless': ['cv2'],
+  'mysql-connector-python': ['mysql'],
+  mysqlclient: ['mysqldb'],
+  pyzmq: ['zmq'],
+  'python-telegram-bot': ['telegram'],
+  pynacl: ['nacl'],
+  'python-decouple': ['decouple'],
+  'websocket-client': ['websocket'],
+  'python-socketio': ['socketio'],
+  'python-engineio': ['engineio'],
+  'absl-py': ['absl'],
+  pycryptodomex: ['cryptodome'],
+  'faiss-cpu': ['faiss'],
+  'faiss-gpu': ['faiss'],
+  'python-levenshtein': ['levenshtein'],
+  'python-ldap': ['ldap'],
+  'python-gnupg': ['gnupg'],
+  'python-snappy': ['snappy'],
+  'python-memcached': ['memcache'],
+  'python-consul': ['consul'],
+  'python-gitlab': ['gitlab'],
+  'python-keycloak': ['keycloak'],
+  pywin32: ['win32api', 'win32con', 'win32com', 'win32file', 'win32gui', 'pythoncom', 'pywintypes'],
+  'antlr4-python3-runtime': ['antlr4'],
 };
 
 const normalizePypi = (name: string) => name.toLowerCase().replace(/[-_.]+/g, '-');
@@ -73,15 +117,24 @@ export function moduleMap(entries: Iterable<[string, string[]]>): ModuleMap {
 
 /**
  * The modules a PyPI package may be imported as: the ones it is told
- * (`known`), its well-known names, or its own with `_` and with `.`.
+ * (`known`), its well-known names, or its own with `_`, with `.`, and with
+ * `.` only at the start, the way a package of a shared namespace is
+ * (`google-cloud-bigquery-storage` is `google.cloud.bigquery_storage`).
  */
 export function pypiModules(name: string, known?: ModuleMap): string[] {
   const normal = normalizePypi(name);
-  return known?.get(normal) ?? PYPI_MODULES[normal] ?? [...new Set([normal.replace(/-/g, '_'), normal.replace(/-/g, '.')])];
+  // `a-b-c`: `a_b_c`, `a.b_c`, `a.b.c`.
+  const parts = normal.split('-');
+  const spelled = parts.map((_, dots) => [parts.slice(0, dots + 1).join('.'), ...parts.slice(dots + 1)].join('_'));
+  return known?.get(normal) ?? PYPI_MODULES[normal] ?? [...new Set(spelled)];
 }
 
-/** A repo's imports, ready to ask about one package at a time. */
-export function indexUsage(rows: UsageRow[], known?: ModuleMap): (ecosystem: string, name: string) => PackageImports | null {
+/**
+ * A repo's imports, ready to ask about one package at a time. Null for an
+ * ecosystem whose imports are not read and, when the list was `cut` at its
+ * limit, for a package it has no row of: it may be one of those left out.
+ */
+export function indexUsage(rows: UsageRow[], known?: ModuleMap, cut = false): (ecosystem: string, name: string) => PackageImports | null {
   const npm = new Map<string, UsageRow>();
   const pypi = new Map<string, UsageRow>();
   for (const row of rows) {
@@ -91,20 +144,21 @@ export function indexUsage(rows: UsageRow[], known?: ModuleMap): (ecosystem: str
   return (ecosystem, name) => {
     if (ecosystem === 'npm') {
       const row = npm.get(name);
-      return { files: row?.[2] ?? 0, sites: row?.[3] ?? 0, test_files: row?.[4] ?? 0 };
+      return !row && cut ? null : { files: row?.[2] ?? 0, sites: row?.[3] ?? 0, test_files: row?.[4] ?? 0 };
     }
     if (ecosystem !== 'pypi') return null;
-    const modules = pypiModules(name, known);
     const total: PackageImports = { files: 0, sites: 0, test_files: 0 };
-    for (const module of modules) {
+    let found = false;
+    for (const module of pypiModules(name, known)) {
       // A module's row already counts the files that import anything under it.
       const row = pypi.get(module);
       if (!row) continue;
+      found = true;
       total.files += row[2];
       total.sites += row[3];
       total.test_files += row[4];
     }
-    return total;
+    return !found && cut ? null : total;
   };
 }
 
@@ -121,13 +175,14 @@ const NPM_TOOLS = [
   /^(@[^/]+\/)?(eslint|prettier|stylelint|babel|webpack|rollup|postcss|tailwindcss|jest|vitest|vite|esbuild|parcel)([-/]|$)/,
   /^(@eslint|@typescript-eslint|@babel|@tailwindcss|@vitest|@rollup|@swc|@commitlint|@changesets)\//,
   /^(autoprefixer|sass|less|mocha|nyc|c8|cypress|playwright|npm-run-all2?|patch-package|standard|xo|oxlint|biome|@biomejs\/biome)$/,
-  /(^|[-/])(plugin|preset|loader|cli)(-|$)/,
+  // A plugin or a preset wherever the word is; a loader or a command only when the name ends in it (`cli-table3` is a library).
+  /(^|[-/])(plugin|preset)(-|$)/, /[-/](loader|cli)$/,
 ];
 
 /** PyPI packages (normalized names) that are run, or loaded by name at run time, and not imported. */
 const PYPI_TOOLS = [
   /^types-/, /-stubs$/, /^(pytest|flake8|pylint|mypy|sphinx|sphinxcontrib|mkdocs|hatch|poetry|flit|tox|nox)-/,
-  /^(ruff|black|isort|flake8|pylint|mypy|pyright|bandit|autopep8|yapf|pre-commit|tox|nox|coverage|sphinx|mkdocs)$/,
+  /^(pytest|ruff|black|isort|flake8|pylint|mypy|pyright|bandit|autopep8|yapf|pre-commit|tox|nox|coverage|sphinx|mkdocs)$/,
   /^(setuptools|setuptools-scm|wheel|build|twine|pip|pip-tools|hatchling|hatch|poetry|poetry-core|flit|flit-core|uv)$/,
   /^(gunicorn|uvicorn|hypercorn|daphne|uwsgi|uvloop|httptools|watchfiles|websockets|greenlet)$/,
   /^(psycopg2|psycopg2-binary|psycopg|psycopg-binary|asyncpg|aiosqlite|pymysql|mysqlclient|aiomysql|cx-oracle|oracledb|pyodbc)$/,

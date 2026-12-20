@@ -25,7 +25,7 @@ import {
 } from '../lib/loc/github-source';
 import { breakdownOf, LOC_METHOD, tallyFiles, type CountedFile, type LocTally } from '../lib/loc/tally';
 import { extractImports, importReaderOf, isTestPath, type ImportReader } from '../lib/usage/imports';
-import type { UsageRow } from '../lib/usage/resolve';
+import { MAX_USAGE_ROWS, type UsageRow } from '../lib/usage/resolve';
 
 export interface LocSyncOptions {
   /** Blobs read one by one per repo and pass; the rest wait for the next pass. */
@@ -74,9 +74,6 @@ interface RepoFile extends ClassifiedFile {
 
 /** The signal a repo's imports are stored as. */
 export const USAGE_SIGNAL = 'usage';
-
-/** Modules kept per repo, most imported first. */
-const MAX_USAGE_ROWS = 3000;
 
 /** Forgets past failures (tests). */
 export function resetLocRetries(): void {
@@ -239,7 +236,7 @@ export function usageOf(files: RepoFile[], imports: Map<string, BlobImports>, tr
   const items = [...byModule.values()]
     .sort((a, b) => b[2] + b[4] - (a[2] + a[4]) || (a[1] < b[1] ? -1 : 1))
     .slice(0, MAX_USAGE_ROWS);
-  return { tree_sha: treeSha, files_read: read, total: items.length, items };
+  return { tree_sha: treeSha, files_read: read, total: items.length, truncated: byModule.size > MAX_USAGE_ROWS, items };
 }
 
 function toLineTotals(tally: LocTally) {

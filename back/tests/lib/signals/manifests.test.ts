@@ -134,12 +134,30 @@ black = "*"
       'pyproject.toml', 'setup.py', 'conftest.py', 'README.md',
       'acme_toolkit/__init__.py', 'acme_toolkit/utils/__init__.py', 'acme_toolkit/cli.py',
       'tests/__init__.py', 'docs/__init__.py', 'scripts/release.py', 'notes/todo.py',
-      'src/Acme_Core/__init__.py', 'src/single.py', 'src/__init__.py', 'src/data/readme.txt',
+      'src/Acme_Core/__init__.py', 'src/single.py', 'src/data/readme.txt',
       'libs/other/pyproject.toml', 'libs/other/other_pkg/__init__.py', 'libs/other/src/other_extra/__init__.py',
     ];
     expect(pythonModulesAt(tree, 'pyproject.toml')).toEqual(['acme_core', 'acme_toolkit', 'single']);
     expect(pythonModulesAt(tree, 'libs/other/pyproject.toml')).toEqual(['other_extra', 'other_pkg']);
     expect(pythonModulesAt(['pyproject.toml', 'main.py'], 'pyproject.toml')).toEqual([]);
+  });
+
+  it('leaves out the folders that are not the package: tests, tooling, build output, a src that is the application', () => {
+    const noise = ['e2e', 'integration_tests', 'test_utils', 'config', 'docker', 'vendor', 'build', 'tasks', 'migrations'].map((folder) => `${folder}/__init__.py`);
+    expect(pythonModulesAt(['pyproject.toml', 'acme/__init__.py', ...noise], 'pyproject.toml')).toEqual(['acme']);
+    expect(pythonModulesAt(['pyproject.toml', 'src/conftest.py', 'src/acme.py'], 'pyproject.toml')).toEqual(['acme']);
+    // `src/__init__.py`: the code is imported as `src`, which is nobody's package.
+    expect(pythonModulesAt(['pyproject.toml', 'src/__init__.py', 'src/api/__init__.py', 'src/main.py'], 'pyproject.toml')).toEqual([]);
+  });
+
+  it('finds the module the name of the project says, in a namespace or in a single file', () => {
+    // A namespace other projects share: the project is its part of it, with or without an `__init__.py` above.
+    expect(pythonModulesAt(['pyproject.toml', 'src/acme/toolkit/__init__.py'], 'pyproject.toml', 'acme-toolkit')).toEqual(['acme.toolkit']);
+    expect(pythonModulesAt(['pyproject.toml', 'src/acme/__init__.py', 'src/acme/toolkit/__init__.py'], 'pyproject.toml', 'Acme.Toolkit')).toEqual(['acme.toolkit']);
+    expect(pythonModulesAt(['pyproject.toml', 'acme/toolkit_lib/__init__.py'], 'pyproject.toml', 'acme-toolkit-lib')).toEqual(['acme.toolkit_lib']);
+    expect(pythonModulesAt(['pyproject.toml', 'acme_toolkit.py', 'helpers.py'], 'pyproject.toml', 'acme-toolkit')).toEqual(['acme_toolkit']);
+    // Another name: what is there is all there is to go by.
+    expect(pythonModulesAt(['pyproject.toml', 'src/acme/__init__.py', 'src/acme/toolkit/__init__.py'], 'pyproject.toml', 'something-else')).toEqual(['acme']);
   });
 
   it('parses go.mod, skipping indirect requirements', () => {

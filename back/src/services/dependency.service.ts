@@ -5,7 +5,7 @@ import { majorOf } from '../lib/signals/manifests';
 import { packageKey, simulateRemoval, type ImpactRow, type LockGraph } from '../lib/signals/lockgraph';
 import { runtimeStatus } from '../lib/signals/runtimes';
 import { compareVersions } from '../lib/signals/vulnerabilities';
-import { importKind, indexUsage, isToolPackage, moduleMap, type ImportKind, type ModuleMap, type PackageImports, type UsageRow } from '../lib/usage/resolve';
+import { importKind, indexUsage, isToolPackage, moduleMap, pypiModules, MAX_USAGE_ROWS, type ImportKind, type ModuleMap, type PackageImports, type UsageRow } from '../lib/usage/resolve';
 
 interface Usage {
   repo: string; version: string; major: string | null; scope: string; manifest: string; resolved: string[];
@@ -78,7 +78,11 @@ async function gatherInventory(ctx: AppContext, now: Date) {
   const active = new Set(repos.map((repo) => repo.full_name as string));
   const synced = records.filter((record) => active.has(record.full_name));
   const modules = knownModules(synced, policy.dependencies.modules);
-  const importsOf = new Map(usage.map((record) => [record.full_name, indexUsage((record.data.items ?? []) as UsageRow[], modules)]));
+  const importsOf = new Map(usage.map((record) => {
+    const rows = (record.data.items ?? []) as UsageRow[];
+    // A list cut at its limit says nothing of the modules it left out.
+    return [record.full_name, indexUsage(rows, modules, record.data.truncated === true || rows.length >= MAX_USAGE_ROWS)];
+  }));
   const today = now.toISOString().slice(0, 10);
 
   const packages = new Map<string, { ecosystem: string; name: string; spellings: Set<string>; usages: Usage[] }>();
@@ -166,7 +170,12 @@ async function gatherInventory(ctx: AppContext, now: Date) {
 function knownModules(records: SignalRecord[], policyModules: Record<string, string[]>): ModuleMap {
   const provided = records.flatMap((record) => ((record.data.provides ?? []) as Record<string, any>[])
     .filter((pkg) => pkg.ecosystem === 'pypi' && typeof pkg.name === 'string' && Array.isArray(pkg.modules))
-    .map((pkg): [string, string[]] => [pkg.name, pkg.modules.map(String)]));
+    .map((pkg): [string, string[]] => {
+      const found = pkg.modules.map((module: unknown) => String(module).toLowerCase());
+      // Folders found in a repo that are not what its name says may not be the package at all: they add to the name, they do not replace it.
+      const named = pypiModules(pkg.name);
+      return [pkg.name, found.some((module: string) => named.includes(module)) ? found : [...found, ...named]];
+    }));
   return moduleMap([...provided, ...Object.entries(policyModules)]);
 }
 

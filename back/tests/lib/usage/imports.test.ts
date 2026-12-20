@@ -110,6 +110,30 @@ describe('matching imports with declared packages', () => {
     expect(pypiModules('beautifulsoup4')).toEqual(['bs4']);
   });
 
+  it('knows the usual packages that are imported under another name', () => {
+    const modules = (names: string[]) => Object.fromEntries(names.map((name) => [name, pypiModules(name)]));
+    expect(modules(['djangorestframework', 'Django_Cors_Headers', 'pymongo', 'grpcio', 'GitPython', 'python-docx', 'scikit-image', 'pyzmq', 'websocket-client'])).toEqual({
+      djangorestframework: ['rest_framework'], Django_Cors_Headers: ['corsheaders'], pymongo: ['pymongo', 'bson', 'gridfs'], grpcio: ['grpc'],
+      GitPython: ['git'], 'python-docx': ['docx'], 'scikit-image': ['skimage'], pyzmq: ['zmq'], 'websocket-client': ['websocket'],
+    });
+  });
+
+  it('guesses a package of a shared namespace by its place in it', () => {
+    expect(pypiModules('google-cloud-bigquery-storage')).toEqual([
+      'google_cloud_bigquery_storage', 'google.cloud_bigquery_storage', 'google.cloud.bigquery_storage', 'google.cloud.bigquery.storage',
+    ]);
+    const told = indexUsage([['pypi', 'google.cloud.bigquery_storage', 2, 2, 0], ['pypi', 'google.cloud', 9, 9, 0], ['pypi', 'google', 9, 9, 0]]);
+    expect(told('pypi', 'google-cloud-bigquery-storage')).toEqual({ files: 2, sites: 2, test_files: 0 });
+  });
+
+  it('says nothing of a package with no row in a list that was cut', () => {
+    const cut = indexUsage([['npm', 'react', 40, 55, 12], ['pypi', 'yaml', 1, 1, 0]], undefined, true);
+    expect(cut('npm', 'react')).toEqual({ files: 40, sites: 55, test_files: 12 });
+    expect(cut('npm', 'left-pad')).toBeNull();
+    expect(cut('pypi', 'PyYAML')).toEqual({ files: 1, sites: 1, test_files: 0 });
+    expect(cut('pypi', 'requests')).toBeNull();
+  });
+
   it('takes the modules it is told over its own guesses, however the package is spelled', () => {
     const known = moduleMap([['Acme_Toolkit.lib', ['acme_toolkit']], ['PyYAML', ['Yaml', 'ruamel.yaml']], ['empty', []]]);
     expect(pypiModules('acme-toolkit-lib', known)).toEqual(['acme_toolkit']);
@@ -142,7 +166,9 @@ describe('matching imports with declared packages', () => {
     expect(tools('pypi', [
       'ruff', 'pytest-cov', 'types-requests', 'pandas-stubs', 'Psycopg2_Binary', 'gunicorn', 'python-multipart', 'pre_commit',
       'pytest', 'requests', 'fastapi', 'rufflike',
-    ])).toEqual(['ruff', 'pytest-cov', 'types-requests', 'pandas-stubs', 'Psycopg2_Binary', 'gunicorn', 'python-multipart', 'pre_commit']);
+    ])).toEqual(['ruff', 'pytest-cov', 'types-requests', 'pandas-stubs', 'Psycopg2_Binary', 'gunicorn', 'python-multipart', 'pre_commit', 'pytest']);
+    // A loader or a command by the end of its name: a library that starts with the word is imported like any other.
+    expect(tools('npm', ['cli-table3', 'cli-progress', 'loader-utils', 'react-loader-spinner', 'ts-loader', 'firebase-cli'])).toEqual(['ts-loader', 'firebase-cli']);
     expect(isToolPackage('cargo', 'clippy')).toBe(false);
   });
 

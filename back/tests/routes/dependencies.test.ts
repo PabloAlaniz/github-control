@@ -266,6 +266,36 @@ describe('dependencies', () => {
       expect(await files()).toEqual({ 'acme-toolkit-lib': 12, 'acme-billing': 1, 'unmapped-lib': 5 });
     });
 
+    it('adds the folders found in the repo that publishes a package to what its name says, unless one of them is that', async () => {
+      const pypi = (name: string) => ({ ...item(name, '>=1', '1'), ecosystem: 'pypi', manifest: 'pyproject.toml' });
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [pypi('acme-namespaced'), pypi('acme-plain')] });
+      await storage.signals.upsertSignal('acme/a', 'usage', { items: [['pypi', 'acme.namespaced', 4, 4, 0], ['pypi', 'helpers', 2, 2, 0], ['pypi', 'acme_plain', 1, 1, 0], ['pypi', 'extras', 9, 9, 0]] });
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [], provides: [
+        // A folder that is not the package (its own is in a namespace the tree did not give away): it must not hide the real imports.
+        { ecosystem: 'pypi', name: 'acme-namespaced', modules: ['helpers'] },
+        // The folder its name says, and another one it ships.
+        { ecosystem: 'pypi', name: 'acme-plain', modules: ['acme_plain', 'extras'] },
+      ] });
+
+      const { packages } = await buildDependencyInventory({ config: env, storage });
+      expect(Object.fromEntries(packages.map((pkg) => [pkg.name, pkg.imports?.files]))).toEqual({ 'acme-namespaced': 6, 'acme-plain': 10 });
+    });
+
+    it('does not call unused a package missing from a list of imports that was cut at its limit', async () => {
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [item('react', '^18.0.0', '18'), item('rarely-used', '^1.0.0', '1')] });
+      await storage.signals.upsertSignal('acme/a', 'usage', { truncated: true, items: [['npm', 'react', 30, 41, 8]] });
+      // Stored before lists said they were cut: one as long as the limit is taken for cut.
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [item('rarely-used', '^1.0.0', '1')] });
+      await storage.signals.upsertSignal('acme/b', 'usage', { items: Array.from({ length: 3000 }, (_, index) => ['npm', `module-${index}`, 1, 1, 0]) });
+
+      const { packages } = await buildDependencyInventory({ config: env, storage });
+      const byName = Object.fromEntries(packages.map((pkg) => [pkg.name, pkg]));
+
+      expect(byName.react.usages[0].imports).toMatchObject({ files: 30, kind: 'code' });
+      expect(byName['rarely-used'].usages.map((usage) => usage.imports)).toEqual([null, null]);
+      expect(byName['rarely-used'].imports).toBeNull();
+    });
+
     it('keeps the imports out of the signals of a repo', async () => {
       await storage.signals.upsertSignal('acme/a', 'usage', { tree_sha: 't', files_read: 1, total: 0, items: [] });
       await storage.signals.upsertSignal('acme/a', 'release', { latest: null });

@@ -239,25 +239,42 @@ function parsePyproject(text: string, manifest: string): ManifestResult {
   return { dependencies, runtimes, ...(projectName ? { project: { ecosystem: 'pypi' as const, name: projectName } } : {}) };
 }
 
-/** Folders next to a manifest that hold no package of the project. */
-const NOT_A_PACKAGE = /^(tests?|testing|docs?|examples?|scripts?|benchmarks?|tools?|migrations)$/i;
+/** Folders and files next to a manifest that are not what the project is imported as: tests, docs, tooling, build output. */
+const NOT_A_PACKAGE = new RegExp(`^(${[
+  'tests?', 'testing', 'e2e', '\\w*_tests?', 'tests?_\\w*', 'conftest', 'docs?', 'documentation', 'examples?', 'samples?', 'scripts?', 'bin', 'tools?',
+  'benchmarks?', 'exercises?', 'migrations', 'tasks', 'fabfile', 'noxfile', 'toxfile', 'dodo', 'setup', 'manage', 'ci', 'configs?', 'settings',
+  'docker', 'deploy', 'infra', 'vendor', 'third_party', 'build', 'dist', 'venv', 'env', 'requirements', 'htmlcov', 'site_scons', 'src',
+].join('|')})$`, 'i');
 
 /**
  * The modules a Python project is imported as, from the tree: the folders with
- * an `__init__.py` next to its manifest or under `src/`, and the single files
- * of `src/`. Namespace packages (no `__init__.py`) are not seen.
+ * an `__init__.py` next to its manifest or under `src/`, the single files of
+ * `src/`, and what its `name` says when that is there (`acme-toolkit` as
+ * `acme_toolkit.py`, or as `acme/toolkit/` inside a namespace shared with
+ * other projects, which then is the module and not all of `acme`).
  */
-export function pythonModulesAt(paths: string[], manifest: string): string[] {
+export function pythonModulesAt(paths: string[], manifest: string, name = ''): string[] {
   const dir = manifest.includes('/') ? manifest.slice(0, manifest.lastIndexOf('/') + 1) : '';
+  const files = new Set(paths.filter((path) => path.startsWith(dir)).map((path) => path.slice(dir.length).toLowerCase()));
+  // A `src/` that is a package itself is the code of an application, not the folder a library is kept in.
+  const bases = files.has('src/__init__.py') ? [''] : ['', 'src/'];
   const modules = new Set<string>();
-  for (const path of paths) {
-    if (!path.startsWith(dir)) continue;
-    const parts = path.slice(dir.length).split('/');
-    if (parts[0] === 'src') parts.shift();
+  for (const file of files) {
+    const parts = file.split('/');
+    if (parts[0] === 'src' && bases.includes('src/')) parts.shift();
     else if (parts.length === 1) continue;   // `setup.py`, `conftest.py`: files next to the manifest are not the package
-    const single = parts.length === 1 && /^([A-Za-z_]\w*)\.py$/.exec(parts[0]);
-    if (single && single[1] !== '__init__') modules.add(single[1].toLowerCase());
-    if (parts.length === 2 && parts[1] === '__init__.py' && /^[A-Za-z_]\w*$/.test(parts[0]) && !NOT_A_PACKAGE.test(parts[0])) modules.add(parts[0].toLowerCase());
+    const single = parts.length === 1 && /^([a-z_]\w*)\.py$/.exec(parts[0]);
+    if (single && single[1] !== '__init__' && !NOT_A_PACKAGE.test(single[1])) modules.add(single[1]);
+    if (parts.length === 2 && parts[1] === '__init__.py' && /^[a-z_]\w*$/.test(parts[0]) && !NOT_A_PACKAGE.test(parts[0])) modules.add(parts[0]);
+  }
+  // What the name says: `a-b-c` as `a_b_c`, `a/b_c` or `a/b/c`.
+  const words = name.toLowerCase().split(/[-_.]+/).filter(Boolean);
+  for (let depth = 0; depth < words.length; depth++) {
+    const inside = [...words.slice(0, depth), words.slice(depth).join('_')];
+    if (!bases.some((base) => files.has(`${base}${inside.join('/')}/__init__.py`) || files.has(`${base}${inside.join('/')}.py`))) continue;
+    // Inside a namespace, the project is its own part of it, whatever else the namespace holds.
+    if (depth > 0) modules.delete(inside[0]);
+    modules.add(inside.join('.'));
   }
   return [...modules].sort();
 }
