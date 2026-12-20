@@ -126,9 +126,9 @@ export function signalChips(repo) {
         if (rt.eolDate && rt.eolDate <= today) {
             chips.push({
                 key: `eol-${rt.name}`,
-                label: `EOL ${rt.name} ${rt.release}`,
+                label: `EOL ${rt.name} ${rt.supports ?? rt.release}`,
                 tone: 'bad',
-                title: `${rt.name} ${rt.release} reached end of life on ${rt.eolDate} (declared in ${rt.source})`,
+                title: `${rt.name} ${rt.supports ?? rt.release} reached end of life on ${rt.eolDate} (declared in ${rt.source})`,
             });
         }
     }

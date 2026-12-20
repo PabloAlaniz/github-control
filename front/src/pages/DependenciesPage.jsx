@@ -43,21 +43,30 @@ function RuntimeReleaseRow({ group, open, onToggle }) {
                 <td className="py-2 pl-6 pr-4">
                     <button type="button" className="flex items-center gap-2 rounded text-left text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" aria-expanded={open}>
                         {open ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
-                        {group.release
-                            ? <span className="font-mono text-xs">{group.release}</span>
+                        {group.supports
+                            ? <span className="font-mono text-xs" title={group.open ? `${group.release} or newer: a minimum, not what runs` : group.supports !== group.release ? 'A range of supported releases, not what runs' : undefined}>{group.supports}</span>
                             : <span className="text-gray-600">Version not read</span>}
                     </button>
                 </td>
                 <td className="px-4 py-2 text-right tabular-nums text-gray-700">{group.declarations.length}</td>
                 <td className="px-4 py-2">
-                    {group.eolDate ? (
-                        <span className={cn(
-                            'inline-flex rounded border px-1.5 py-0.5 text-xs font-medium',
-                            group.eol ? 'bg-red-50 text-red-700 border-red-200' : 'bg-green-50 text-green-700 border-green-200'
-                        )}>
-                            {group.eol ? 'EOL since' : 'Supported until'} {group.eolDate}
-                        </span>
-                    ) : <span className="text-gray-500">unknown</span>}
+                    <span className="flex flex-wrap items-center gap-2">
+                        {group.eolDate ? (
+                            <span className={cn(
+                                'inline-flex rounded border px-1.5 py-0.5 text-xs font-medium',
+                                group.eol ? 'bg-red-50 text-red-700 border-red-200' : 'bg-green-50 text-green-700 border-green-200'
+                            )}>
+                                {group.eol ? 'EOL since' : 'Supported until'} {group.eolDate}
+                            </span>
+                        ) : group.open
+                            ? <span className="text-gray-500" title="The declaration is a minimum: which release runs is not known from it">no upper limit</span>
+                            : <span className="text-gray-500">unknown</span>}
+                        {group.minEol && !group.eol && (
+                            <span className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700" title={`Still allowed, though ${group.release} reached its end of life. Whether a repo runs it is not known from the declaration.`}>
+                                allows {group.release}, EOL since {group.minEolDate}
+                            </span>
+                        )}
+                    </span>
                 </td>
             </tr>
             {open && (

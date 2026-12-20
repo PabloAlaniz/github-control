@@ -53,6 +53,12 @@ describe('signals lib', () => {
             expect(signalChips(deps(null))).toEqual([]);
         });
 
+        it('names the range a declaration allows, and stays quiet about a minimum with no upper limit', () => {
+            const range = (runtime) => repoWith({ dependencies: { runtimes: [{ name: 'node', release: '18', source: 'package.json', ...runtime }] } });
+            expect(signalChips(range({ supports: '18 - 20', eolDate: '2020-01-01' }))[0].label).toBe('EOL node 18 - 20');
+            expect(signalChips(range({ supports: '18+', open: true, eolDate: null, minEolDate: '2020-01-01' }))).toEqual([]);
+        });
+
         it('filters repos with an EOL runtime', () => {
             expect(matchesSignalFilter(deps('2020-01-01'), 'eol-runtime')).toBe(true);
             expect(matchesSignalFilter(deps('2999-01-01'), 'eol-runtime')).toBe(false);

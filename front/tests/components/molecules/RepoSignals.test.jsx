@@ -69,6 +69,7 @@ describe('RepoSignals', () => {
                 { name: 'node', version: '18', eolDate: '2020-01-01' },
                 { name: 'python', version: '3.13', eolDate: '2999-01-01' },
                 { name: 'go', version: '1.22', eolDate: null },
+                { name: 'ruby', version: '>=3.2', eolDate: null, open: true },
             ],
         } } }} />);
 
@@ -77,6 +78,8 @@ describe('RepoSignals', () => {
         expect(screen.getByText('EOL 2020-01-01')).toBeInTheDocument();
         expect(screen.getByText('until 2999-01-01')).toBeInTheDocument();
         expect(screen.getByText('EOL unknown')).toBeInTheDocument();
+        // A minimum version says what is supported, not which release runs.
+        expect(screen.getByText('no upper limit')).toBeInTheDocument();
     });
 
     it('says so when a repo has no supported manifests', () => {

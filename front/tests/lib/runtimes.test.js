@@ -26,6 +26,25 @@ describe('runtimes', () => {
         expect(node.releases.map(r => [r.release, r.declarations.length])).toEqual([['20', 1], [null, 2]]);
     });
 
+    it('keeps a release apart from the ranges that start at it: one says what runs, the others what is supported', () => {
+        const [node] = groupRuntimes([
+            runtime('me/a', 'node', '20', { supports: '20+', open: true, minEolDate: '2026-04-30', min_eol: true }),
+            runtime('me/b', 'node', '20', { supports: '20', eolDate: '2026-04-30', eol: true }),
+            runtime('me/c', 'node', '18', { supports: '18 - 22', eolDate: '2027-04-30', eol: false, minEolDate: '2025-04-30', min_eol: true }),
+            runtime('me/d', 'node', '20', { supports: '20+', open: true, minEolDate: '2026-04-30', min_eol: true }),
+            runtime('me/e', 'node', '20', { supports: '20 - 22', eolDate: '2027-04-30', eol: false }),
+        ]);
+
+        expect(node.releases.map(r => [r.supports, r.open, r.eol, r.minEol, r.declarations.map(d => d.repo)])).toEqual([
+            ['18 - 22', false, false, true, ['me/c']],
+            ['20', false, true, null, ['me/b']],
+            ['20 - 22', false, false, null, ['me/e']],
+            ['20+', true, null, true, ['me/a', 'me/d']],
+        ]);
+        // A minimum past its end of life is not a repo past its end of life.
+        expect(node.eolRepos).toBe(1);
+    });
+
     it('returns nothing for no runtimes', () => {
         expect(groupRuntimes([])).toEqual([]);
     });

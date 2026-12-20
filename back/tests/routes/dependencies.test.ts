@@ -68,10 +68,31 @@ describe('dependencies', () => {
         expect.objectContaining({ name: 'vite', repo_count: 1, majors: [], divergent: false }),
       ]);
       expect(body.runtimes.map((r: any) => [r.repo, r.name, r.eol])).toEqual([
-        ['acme/a', 'node', true], ['acme/a', 'go', null], ['acme/b', 'node', false],
+        ['acme/a', 'node', true], ['acme/a', 'go', null], ['acme/b', 'node', null],
       ]);
       // The release is worked out when read: what an older sync stored for go ("1") does not show.
       expect(body.runtimes.map((r: any) => r.release)).toEqual(['18', '1.22', '99']);
+    });
+
+    it('reads a range of runtime versions as what the repo supports, not as what it runs', async () => {
+      const runtimes = (...versions: string[]) => ({ items: [], runtimes: versions.map((version) => ({ name: 'node', version, source: 'package.json' })) });
+      // Stored by a sync from before ranges were read: the end of life of the minimum, as if the repo ran it.
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [], runtimes: [
+        { name: 'node', version: '>=20', source: 'package.json', release: '20', eolDate: '2026-04-30' },
+        { name: 'python', version: '>=3.9,<3.13', source: 'pyproject.toml' },
+      ] });
+      await storage.signals.upsertSignal('acme/b', 'dependencies', runtimes('20', '>=18 <21'));
+
+      const inventory = await buildDependencyInventory({ config: env, storage }, new Date('2026-12-20T00:00:00Z'));
+
+      expect(inventory.runtimes.map((r: any) => [r.repo, r.name, r.supports, r.eol, r.min_eol, r.eolDate])).toEqual([
+        // No upper limit: nothing says it runs the release that reached its end of life, only that it still allows it.
+        ['acme/a', 'node', '20+', null, true, null],
+        ['acme/a', 'python', '3.9 - 3.12', false, true, '2028-10-31'],
+        ['acme/b', 'node', '20', true, null, '2026-04-30'],
+        // Every release the range allows is past its end of life.
+        ['acme/b', 'node', '18 - 20', true, true, '2026-04-30'],
+      ]);
     });
 
     it('returns empty lists when nothing was synced', async () => {

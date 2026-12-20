@@ -7,48 +7,189 @@ import type { RuntimeDecl } from './manifests';
  */
 const EOL_DATES: Record<string, Record<string, string>> = {
   node: {
-    '12': '2022-04-30', '14': '2023-04-30', '16': '2023-09-11', '18': '2025-04-30',
-    '20': '2026-04-30', '22': '2027-04-30', '24': '2028-04-30',
+    '12': '2022-04-30', '13': '2020-06-01', '14': '2023-04-30', '15': '2021-06-01', '16': '2023-09-11', '17': '2022-06-01',
+    '18': '2025-04-30', '19': '2023-06-01', '20': '2026-04-30', '21': '2024-06-01', '22': '2027-04-30', '23': '2025-06-01',
+    '24': '2028-04-30', '25': '2026-06-01', '26': '2029-04-30',
   },
   python: {
-    '3.7': '2023-06-27', '3.8': '2024-10-07', '3.9': '2025-10-31', '3.10': '2026-10-31',
-    '3.11': '2027-10-31', '3.12': '2028-10-31', '3.13': '2029-10-31', '3.14': '2030-10-31',
+    '3.6': '2021-12-23', '3.7': '2023-06-27', '3.8': '2024-10-07', '3.9': '2025-10-31', '3.10': '2026-10-31',
+    '3.11': '2027-10-31', '3.12': '2028-10-31', '3.13': '2029-10-31', '3.14': '2030-10-31', '3.15': '2031-10-31',
   },
 };
 
+/** Node's long-term-support lines by codename, as `.nvmrc` may name them: `lts/iron`. */
+const NODE_LTS: Record<string, number> = {
+  argon: 4, boron: 6, carbon: 8, dubnium: 10, erbium: 12, fermium: 14, gallium: 16, hydrogen: 18, iron: 20, jod: 22, krypton: 24, lithium: 26,
+};
+
 export interface RuntimeStatus extends RuntimeDecl {
-  /** Normalized version used to look up the EOL ("18", "3.11"). null if it could not be read. */
+  /**
+   * The oldest release the declaration allows ("18", "3.11"): the release
+   * itself when it names one, the minimum when it is a range. null if it
+   * could not be read.
+   */
   release: string | null;
-  /** End-of-life date (YYYY-MM-DD), or null if unknown. */
+  /**
+   * The newest release it allows: the same as `release` when it names one
+   * ("20", "^20", "3.12.2"), and null when it sets no upper limit (">=20",
+   * "^3.10") or could not be read.
+   */
+  newest: string | null;
+  /** Whether it sets a minimum and no upper limit: what runs is then not known from it. */
+  open: boolean;
+  /** What it allows, to show: "20", "20+", "18 - 22". null if it could not be read. */
+  supports: string | null;
+  /**
+   * The day (YYYY-MM-DD) the last of the releases the declaration allows
+   * reaches its end of life: past it, nothing the repo may run is supported.
+   * null when unknown, and when there is no upper limit.
+   */
   eolDate: string | null;
+  /** For a range: end of life of its oldest release, the one it still claims to support. null otherwise, or when unknown. */
+  minEolDate: string | null;
 }
 
-/** Release version derived from what is declared: node → major, python and go → major.minor. */
-export function runtimeRelease(name: RuntimeDecl['name'], version: string): string | null {
-  if (name === 'node') {
-    const m = /(\d+)/.exec(version);
-    return m ? m[1] : null;
+/** The releases a declaration allows, oldest and newest; `max` null when there is no upper limit. */
+interface Span { min: number | null; max: number | null }
+
+const OPEN: Span = { min: null, max: null };
+
+/** What all of the comparators of a range allow together. */
+const intersect = (spans: Span[]): Span => ({
+  min: spans.reduce<number | null>((min, span) => (span.min === null ? min : min === null ? span.min : Math.max(min, span.min)), null),
+  max: spans.reduce<number | null>((max, span) => (span.max === null ? max : max === null ? span.max : Math.min(max, span.max)), null),
+});
+
+/** What any of the alternatives of a range (`a || b`) allows. */
+const union = (spans: Span[]): Span => ({
+  min: spans.some((span) => span.min === null) ? null : Math.min(...spans.map((span) => span.min!)),
+  max: spans.some((span) => span.max === null) ? null : Math.max(...spans.map((span) => span.max!)),
+});
+
+const isSet = (part: string | undefined) => part !== undefined && !/^[xX*]$/.test(part);
+const isZero = (part: string | undefined) => !isSet(part) || Number(part) === 0;
+
+/** What one comparator (`>=18`, `<3.13`, `^20`) allows, in releases counted as plain numbers. null when it says nothing of them. */
+type Comparator = (operator: string, parts: (string | undefined)[]) => Span | null;
+
+/** A range as its alternatives and their comparators: `>=18 <21 || ^22`, `>=3.9,<3.13`. */
+function spanOfRange(range: string, comparator: Comparator): Span | null {
+  const alternatives: Span[] = [];
+  for (const alternative of range.split(/\|\|?/)) {
+    const hyphen = /^\s*v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?\s+-\s+v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?\s*$/.exec(alternative);
+    const tokens = hyphen
+      ? [['>=', hyphen[1], hyphen[2], hyphen[3]], ['<=', hyphen[4], hyphen[5], hyphen[6]]]
+      : [...alternative.matchAll(/(~=|===?|!=|>=|<=|>|<|\^|~)?\s*v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?[\w.+-]*/g)]
+        .map((match) => [match[1] ?? '', match[2], match[3], match[4]]);
+    const spans = tokens.map(([operator, ...parts]) => comparator(operator as string, parts)).filter((span): span is Span => span !== null);
+    if (spans.length > 0) alternatives.push(intersect(spans));
   }
-  const m = /(\d+)\.(\d+)/.exec(version);
-  return m ? `${m[1]}.${m[2]}` : null;
+  return alternatives.length > 0 ? union(alternatives) : null;
+}
+
+/** Node: the release is the major version. */
+const nodeComparator: Comparator = (operator, [major, minor, patch]) => {
+  if (operator === '!=') return null;
+  if (!isSet(major)) return OPEN;
+  const release = Number(major);
+  switch (operator) {
+    case '>=': return { min: release, max: null };
+    // ">20" leaves 20 out; ">20.5" still allows the rest of 20.
+    case '>': return { min: isSet(minor) || isSet(patch) ? release : release + 1, max: null };
+    case '<=': return { min: null, max: release };
+    // "<21" stops at 20; "<21.3" allows part of 21.
+    case '<': return { min: null, max: isZero(minor) && isZero(patch) ? release - 1 : release };
+    default: return { min: release, max: release };
+  }
+};
+
+/**
+ * Python: the release is the minor version of Python 3, counted as its
+ * number. A limit on the major version ("<4", "^3.10") is no upper limit:
+ * there is no Python 4 to stop at.
+ */
+const pythonComparator: Comparator = (operator, [major, minor, patch]) => {
+  if (operator === '!=' || Number(major) !== 3) return Number(major) >= 4 && (operator === '<' || operator === '<=') ? OPEN : null;
+  if (!isSet(minor)) return OPEN;
+  const release = Number(minor);
+  switch (operator) {
+    case '>=': case '>': case '^': return { min: release, max: null };
+    case '<=': return { min: null, max: release };
+    case '<': return { min: null, max: isZero(patch) ? release - 1 : release };
+    // "~=3.11" is "any 3.x from 3.11 on"; "~=3.11.2" stays within 3.11.
+    case '~=': return { min: release, max: isSet(patch) ? release : null };
+    default: return { min: release, max: release };
+  }
+};
+
+/** What a declaration allows, per runtime. Go names the minimum version of the language, nothing more. */
+function spanOf(name: RuntimeDecl['name'], version: string): { span: Span; format: (release: number) => string } | null {
+  if (name === 'node') {
+    const lts = /^\s*lts\/(\w+)/i.exec(version);
+    const major = lts ? NODE_LTS[lts[1].toLowerCase()] : undefined;
+    const span = lts ? (major ? { min: major, max: major } : null) : spanOfRange(version, nodeComparator);
+    return span && { span, format: String };
+  }
+  if (name === 'python') {
+    const span = spanOfRange(version.replace(/^\s*(cpython|pypy)-?/i, ''), pythonComparator);
+    return span && { span, format: (release) => `3.${release}` };
+  }
+  const go = /(\d+)\.(\d+)/.exec(version);
+  return go && { span: { min: Number(go[2]), max: null }, format: (release) => `${go[1]}.${release}` };
+}
+
+/**
+ * Release version derived from what is declared: node → major, python and
+ * go → major.minor. Of a range, the oldest release it allows.
+ */
+export function runtimeRelease(name: RuntimeDecl['name'], version: string): string | null {
+  return runtimeStatus({ name, version, source: '' }).release;
 }
 
 export function runtimeStatus(decl: RuntimeDecl): RuntimeStatus {
-  const release = runtimeRelease(decl.name, decl.version);
+  const read = spanOf(decl.name, String(decl.version ?? ''));
+  // A range with no lower limit ("<21") says only where it stops.
+  const min = read ? read.span.min ?? read.span.max : null;
+  const max = read?.span.max ?? null;
+  if (!read || min === null) return { ...decl, release: null, newest: null, open: false, supports: null, eolDate: null, minEolDate: null };
+
+  const release = read.format(min);
+  const newest = max === null ? null : read.format(max);
+  const eolOf = (version: string | null) => (version && EOL_DATES[decl.name]?.[version]) || null;
+  // The last day any release of the range is supported: Node's odd releases end before the even one they follow.
+  let eolDate = eolOf(newest);
+  for (let between = min; eolDate && max !== null && between < max; between++) {
+    const date = eolOf(read.format(between));
+    if (date && date > eolDate) eolDate = date;
+  }
   return {
     ...decl,
     release,
-    eolDate: (release && EOL_DATES[decl.name]?.[release]) || null,
+    newest,
+    open: newest === null,
+    supports: newest === null ? `${release}+` : newest === release ? release : `${release} - ${newest}`,
+    eolDate,
+    minEolDate: newest === release ? null : eolOf(release),
   };
 }
 
-/** One entry per runtime: the shallowest declaration (the root one) wins. */
+/** Whether a declaration names the one release that runs, rather than a range of supported ones. */
+const isExact = (decl: RuntimeDecl) => {
+  const status = runtimeStatus(decl);
+  return status.newest !== null && status.newest === status.release;
+};
+
+/**
+ * One entry per runtime: the shallowest declaration (the root one) wins, and
+ * at the same depth the one that names a release (`.nvmrc`) over a range of
+ * supported ones (`engines`).
+ */
 export function dedupeRuntimes(decls: RuntimeDecl[]): RuntimeStatus[] {
   const byName = new Map<string, RuntimeDecl>();
   const depth = (d: RuntimeDecl) => d.source.split('/').length;
   for (const decl of decls) {
     const current = byName.get(decl.name);
-    if (!current || depth(decl) < depth(current)) byName.set(decl.name, decl);
+    if (!current || depth(decl) < depth(current) || (depth(decl) === depth(current) && isExact(decl) && !isExact(current))) byName.set(decl.name, decl);
   }
   return [...byName.values()].map(runtimeStatus);
 }

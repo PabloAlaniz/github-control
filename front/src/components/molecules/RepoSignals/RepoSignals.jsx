@@ -479,8 +479,8 @@ function DependenciesCard({ data }) {
                     return (
                         <li key={rt.name} className="flex justify-between gap-4 pt-1 border-t border-gray-100">
                             <span>{rt.name} <span className="font-mono">{rt.version}</span></span>
-                            <span className={eol ? 'text-red-600 font-medium' : 'text-gray-500'}>
-                                {rt.eolDate ? `${eol ? 'EOL' : 'until'} ${rt.eolDate}` : 'EOL unknown'}
+                            <span className={eol ? 'text-red-600 font-medium' : 'text-gray-500'} title={rt.open ? 'A minimum version: which release runs is not known from it' : undefined}>
+                                {rt.eolDate ? `${eol ? 'EOL' : 'until'} ${rt.eolDate}` : rt.open ? 'no upper limit' : 'EOL unknown'}
                             </span>
                         </li>
                     );

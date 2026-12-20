@@ -340,6 +340,24 @@ describe('DependenciesPage', () => {
         expect(screen.getByText('vitest')).toBeInTheDocument();
     });
 
+    it('shows a minimum runtime version as what is supported, without calling the repo past its end of life', async () => {
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            runtimes: [
+                { repo: 'me/a', name: 'node', version: '>=20', source: 'package.json', release: '20', supports: '20+', open: true, eolDate: null, eol: null, minEolDate: '2026-04-30', min_eol: true },
+                { repo: 'me/b', name: 'node', version: '20', source: '.nvmrc', release: '20', supports: '20', open: false, eolDate: '2026-04-30', eol: true, minEolDate: null, min_eol: null },
+            ],
+        }));
+        render(<DependenciesPage />);
+        const table = within(await screen.findByRole('table', { name: 'Runtimes' }));
+
+        expect(table.getByRole('button', { name: '20+' }).closest('tr')).toHaveTextContent('no upper limit');
+        expect(table.getByRole('button', { name: '20+' }).closest('tr')).toHaveTextContent('allows 20, EOL since 2026-04-30');
+        expect(table.getByRole('button', { name: '20' }).closest('tr')).toHaveTextContent('EOL since 2026-04-30');
+        expect(table.getByText(/1 past end of life/)).toBeInTheDocument();
+        expect(within(screen.getByText('EOL runtimes').closest('div')).getByText('1')).toBeInTheDocument();
+    });
+
     it('tells apart what only tests import, tooling nobody imports and what nothing imports', async () => {
         const [react, fastapi, vitest] = payload.packages;
         api.apiFetch.mockReturnValue(respond({

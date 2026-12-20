@@ -2,7 +2,7 @@ import type { AppContext } from '../application/context';
 import type { SignalRecord } from '../application/ports/storage';
 import { globToRegExp, resolvePolicy } from '../domain/policy';
 import { majorOf } from '../lib/signals/manifests';
-import { runtimeRelease } from '../lib/signals/runtimes';
+import { runtimeStatus } from '../lib/signals/runtimes';
 import { compareVersions } from '../lib/signals/vulnerabilities';
 import { importKind, indexUsage, isToolPackage, moduleMap, type ImportKind, type ModuleMap, type PackageImports, type UsageRow } from '../lib/usage/resolve';
 
@@ -115,13 +115,19 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
       // Most shared first.
       .sort((a, b) => b.repo_count - a.repo_count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
     runtimes: synced.flatMap((record) =>
-      ((record.data.runtimes ?? []) as Record<string, any>[]).map((runtime) => ({
-        repo: record.full_name,
-        ...runtime,
-        // Worked out again here, so a change in how releases are told apart shows without a new sync.
-        release: runtimeRelease(runtime.name, String(runtime.version ?? '')),
-        eol: runtime.eolDate ? runtime.eolDate <= today : null,
-      }))),
+      ((record.data.runtimes ?? []) as Record<string, any>[]).map((runtime) => {
+        // Worked out again here, so a change in how declarations are read shows without a new sync.
+        const status = runtimeStatus({ name: runtime.name, version: String(runtime.version ?? ''), source: String(runtime.source ?? '') });
+        return {
+          repo: record.full_name,
+          ...runtime,
+          ...status,
+          /** Past the end of life of the newest release the declaration allows. Null when that is not known, or it sets no upper limit. */
+          eol: status.eolDate ? status.eolDate <= today : null,
+          /** A range whose oldest release is past its end of life: still supported on paper, and maybe still run. */
+          min_eol: status.minEolDate ? status.minEolDate <= today : null,
+        };
+      })),
   };
 }
 

@@ -367,19 +367,66 @@ describe('runtimes', () => {
   it('normalizes the release per runtime', () => {
     expect(runtimeRelease('node', 'v20.11.0')).toBe('20');
     expect(runtimeRelease('node', '>=18')).toBe('18');
-    expect(runtimeRelease('node', 'lts/iron')).toBeNull();
+    expect(runtimeRelease('node', 'lts/iron')).toBe('20');
+    expect(runtimeRelease('node', 'lts/*')).toBeNull();
+    expect(runtimeRelease('node', 'lts/unheard')).toBeNull();
     expect(runtimeRelease('python', '^3.10')).toBe('3.10');
     expect(runtimeRelease('python', '3')).toBeNull();
+    expect(runtimeRelease('python', 'pypy3.9-7.3.9')).toBe('3.9');
+    expect(runtimeRelease('python', '>=2.7')).toBeNull();
     expect(runtimeRelease('go', '1.22.3')).toBe('1.22');
     expect(runtimeRelease('go', '1')).toBeNull();
   });
 
   it('attaches the end-of-life date when known', () => {
-    expect(runtimeStatus({ name: 'node', version: '18', source: '.nvmrc' })).toMatchObject({ release: '18', eolDate: '2025-04-30' });
+    expect(runtimeStatus({ name: 'node', version: '18', source: '.nvmrc' })).toMatchObject({ release: '18', newest: '18', open: false, supports: '18', eolDate: '2025-04-30', minEolDate: null });
     expect(runtimeStatus({ name: 'python', version: '3.9.1', source: 'x' }).eolDate).toBe('2025-10-31');
+    expect(runtimeStatus({ name: 'node', version: '26', source: 'x' }).eolDate).toBe('2029-04-30');
+    expect(runtimeStatus({ name: 'python', version: '3.15', source: 'x' }).eolDate).toBe('2031-10-31');
     expect(runtimeStatus({ name: 'node', version: '99', source: 'x' }).eolDate).toBeNull();
-    expect(runtimeStatus({ name: 'node', version: 'lts/*', source: 'x' })).toMatchObject({ release: null, eolDate: null });
-    expect(runtimeStatus({ name: 'go', version: '1.22', source: 'go.mod' }).eolDate).toBeNull();
+    expect(runtimeStatus({ name: 'node', version: 'lts/*', source: 'x' })).toMatchObject({ release: null, newest: null, open: false, supports: null, eolDate: null });
+    expect(runtimeStatus({ name: 'go', version: '1.22', source: 'go.mod' })).toMatchObject({ release: '1.22', open: true, supports: '1.22+', eolDate: null });
+  });
+
+  const node = (version: string) => runtimeStatus({ name: 'node', version, source: 'package.json' });
+  const python = (version: string) => runtimeStatus({ name: 'python', version, source: 'pyproject.toml' });
+  const read = (status: ReturnType<typeof runtimeStatus>) => [status.supports, status.eolDate, status.minEolDate];
+
+  it('takes a minimum version as what is supported: its end of life is not the repo\'s', () => {
+    expect(read(node('>=20'))).toEqual(['20+', null, '2026-04-30']);
+    expect(read(node('>= 22.13'))).toEqual(['22+', null, '2027-04-30']);
+    expect(read(node('>20'))).toEqual(['21+', null, '2024-06-01']);
+    expect(read(node('>20.5.0'))).toEqual(['20+', null, '2026-04-30']);
+    expect(read(python('>=3.9'))).toEqual(['3.9+', null, '2025-10-31']);
+    // A limit on the major version is no limit: there is no Python 4.
+    expect(read(python('>=3.10,<4'))).toEqual(['3.10+', null, '2026-10-31']);
+    expect(read(python('^3.12'))).toEqual(['3.12+', null, '2028-10-31']);
+    expect(read(python('~=3.11'))).toEqual(['3.11+', null, '2027-10-31']);
+  });
+
+  it('dates a range by the last of its releases to reach its end of life', () => {
+    expect(read(node('^18 || ^20 || ^22'))).toEqual(['18 - 22', '2027-04-30', '2025-04-30']);
+    expect(read(node('>=18 <27'))).toEqual(['18 - 26', '2029-04-30', '2025-04-30']);
+    expect(read(node('>=18 <21'))).toEqual(['18 - 20', '2026-04-30', '2025-04-30']);
+    // 21 ended before 20 did: the range is supported for as long as any of its releases is.
+    expect(read(node('>=18.0.0 <21.3.0'))).toEqual(['18 - 21', '2026-04-30', '2025-04-30']);
+    expect(read(node('18 - 20'))).toEqual(['18 - 20', '2026-04-30', '2025-04-30']);
+    expect(read(node('>=18 <=20'))).toEqual(['18 - 20', '2026-04-30', '2025-04-30']);
+    expect(read(node('<21'))).toEqual(['20', '2026-04-30', null]);
+    expect(read(python('>=3.9,<3.13'))).toEqual(['3.9 - 3.12', '2028-10-31', '2025-10-31']);
+    expect(read(python('>=3.9, <=3.11, !=3.10.*'))).toEqual(['3.9 - 3.11', '2027-10-31', '2025-10-31']);
+    expect(read(python('^3.9 || ^3.10'))).toEqual(['3.9+', null, '2025-10-31']);
+  });
+
+  it('takes a declaration of one release as that release, however it is written', () => {
+    for (const version of ['20', 'v20.11.0', '20.x', '^20', '~20.11', '=20.1.0', '^20.0.0 || ^20.5.0']) {
+      expect(read(node(version)), version).toEqual(['20', '2026-04-30', null]);
+    }
+    for (const version of ['3.11', '3.11.4', '==3.11.*', '~=3.11.2', '~3.11', '3.11.4/envs/app']) {
+      expect(read(python(version)), version).toEqual(['3.11', '2027-10-31', null]);
+    }
+    expect(node('*').release).toBeNull();
+    expect(node('latest').release).toBeNull();
   });
 
   it('keeps one declaration per runtime, preferring the shallowest file', () => {
@@ -390,5 +437,16 @@ describe('runtimes', () => {
       { name: 'python', version: '3.12', source: '.python-version' },
     ]);
     expect(result.map(r => `${r.name}:${r.version}`)).toEqual(['node:22', 'python:3.12']);
+  });
+
+  it('prefers, at the same depth, the file that names what runs over the one that says what is supported', () => {
+    const result = dedupeRuntimes([
+      { name: 'node', version: '>=20', source: 'package.json' },
+      { name: 'node', version: '24', source: '.nvmrc' },
+      { name: 'python', version: '3.12', source: '.python-version' },
+      { name: 'python', version: '>=3.9', source: 'pyproject.toml' },
+      { name: 'go', version: '1.22', source: 'go.mod' },
+    ]);
+    expect(result.map(r => `${r.name}:${r.version}:${r.source}`)).toEqual(['node:24:.nvmrc', 'python:3.12:.python-version', 'go:1.22:go.mod']);
   });
 });
