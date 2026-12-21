@@ -60,7 +60,7 @@ describe('MCP server', () => {
     it('lists its tools with a schema and a read-only hint', async () => {
       const { tools } = (await rpc('tools/list')).result;
       expect(tools.map((tool: any) => tool.name)).toEqual([
-        'list_repos', 'get_repo', 'list_alerts', 'get_inbox', 'list_dependencies', 'find_package', 'list_vulnerabilities', 'list_services', 'get_report', 'get_growth', 'get_delivery', 'search_code', 'get_policy', 'plan_policy', 'plan_fix', 'open_fix_prs', 'update_repo',
+        'list_repos', 'get_repo', 'list_alerts', 'get_inbox', 'list_dependencies', 'find_package', 'list_unused_dependencies', 'simulate_dependency_removal', 'list_vulnerabilities', 'list_services', 'get_report', 'get_growth', 'get_delivery', 'search_code', 'get_policy', 'plan_policy', 'plan_fix', 'open_fix_prs', 'update_repo',
       ]);
       for (const tool of tools) {
         expect(tool.inputSchema.type).toBe('object');
@@ -136,6 +136,13 @@ describe('MCP server', () => {
       await app.request('/api/alerts/evaluate', { method: 'POST', headers: { Authorization: `Bearer ${mockEnv.API_KEY}` } }, env);
       expect((await call('list_alerts')).data).toMatchObject({ open: 1, alerts: [expect.objectContaining({ key: 'ci_failing:acme/api' })] });
       expect((await call('list_dependencies')).data).toMatchObject({ packages: [], runtimes: [] });
+      expect((await call('simulate_dependency_removal', { repo: 'acme/api', packages: ['express', ' '] })).data).toMatchObject({
+        repo: 'acme/api', available: false, packages: [{ name: 'express', status: 'absent' }],
+      });
+      expect((await call('simulate_dependency_removal', { repo: 'acme', packages: ['express'] })).isError).toBe(true);
+      expect((await call('list_unused_dependencies')).data).toEqual({ repos_read: 0, repos: [] });
+      expect((await call('list_unused_dependencies', { repo: 'acme/api' })).data).toEqual({ repos_read: 0, repos: [] });
+      expect((await call('simulate_dependency_removal', { repo: 'acme/api', packages: [] })).isError).toBe(true);
       expect((await call('list_services')).data).toEqual([]);
       expect((await call('get_policy')).data).toMatchObject({ source: 'default', yaml: expect.stringContaining('version: 1') });
     });

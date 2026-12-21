@@ -123,6 +123,28 @@ describe('DependenciesPage', () => {
         expect(table.queryByText('me/d')).not.toBeInTheDocument();
     });
 
+    it('opens one row of a runtime without opening another that starts at the same release', async () => {
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            runtimes: [
+                { repo: 'me/x', name: 'node', version: '20', source: '.nvmrc', release: '20', supports: '20', runs: ['20'], eolDate: '2026-04-30', eol: true },
+                { repo: 'me/y', name: 'node', version: '>=20', source: 'package.json', release: '20', supports: '20+', open: true, runs: [], eolDate: null, eol: null },
+                { repo: 'me/z', name: 'node', version: '20 - 22', source: 'package.json', release: '20', supports: '20 - 22', runs: [], eolDate: '2027-04-30', eol: false },
+            ],
+        }));
+        render(<DependenciesPage />);
+        const table = within(await screen.findByRole('table', { name: 'Runtimes' }));
+
+        fireEvent.click(table.getByRole('button', { name: '20+' }));
+
+        expect(table.getByRole('button', { name: '20+' })).toHaveAttribute('aria-expanded', 'true');
+        expect(table.getByRole('button', { name: '20' })).toHaveAttribute('aria-expanded', 'false');
+        expect(table.getByRole('button', { name: '20 - 22' })).toHaveAttribute('aria-expanded', 'false');
+        expect(table.getByText('me/y')).toBeInTheDocument();
+        expect(table.queryByText('me/x')).not.toBeInTheDocument();
+        expect(table.queryByText('me/z')).not.toBeInTheDocument();
+    });
+
     it('explains how to get data when nothing was synced', async () => {
         api.apiFetch.mockReturnValue(respond({ repos_synced: 0, packages: [], runtimes: [] }));
         render(<DependenciesPage />);
@@ -338,6 +360,297 @@ describe('DependenciesPage', () => {
         expect(screen.queryByText('react')).not.toBeInTheDocument();
         expect(screen.getByText('fastapi')).toBeInTheDocument();
         expect(screen.getByText('vitest')).toBeInTheDocument();
+    });
+
+    it('shows a minimum runtime version as what is supported, without calling the repo past its end of life', async () => {
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            runtimes: [
+                { repo: 'me/a', name: 'node', version: '>=20', source: 'package.json', release: '20', supports: '20+', open: true, eolDate: null, eol: null, minEolDate: '2026-04-30', min_eol: true },
+                { repo: 'me/b', name: 'node', version: '20', source: '.nvmrc', release: '20', supports: '20', open: false, eolDate: '2026-04-30', eol: true, minEolDate: null, min_eol: null },
+            ],
+        }));
+        render(<DependenciesPage />);
+        const table = within(await screen.findByRole('table', { name: 'Runtimes' }));
+
+        expect(table.getByRole('button', { name: '20+' }).closest('tr')).toHaveTextContent('no upper limit');
+        expect(table.getByRole('button', { name: '20+' }).closest('tr')).toHaveTextContent('allows 20, EOL since 2026-04-30');
+        expect(table.getByRole('button', { name: '20' }).closest('tr')).toHaveTextContent('EOL since 2026-04-30');
+        expect(table.getByText(/1 past end of life/)).toBeInTheDocument();
+        expect(within(screen.getByText('EOL runtimes').closest('div')).getByText('1')).toBeInTheDocument();
+    });
+
+    it('shows what a repo runs in place of the range it declares, with where each was read', async () => {
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            runtimes: [
+                { repo: 'me/a', name: 'node', version: '>=20', source: 'package.json', release: '20', supports: '20+', open: true, runs: ['26'], runsIn: ['Dockerfile', '.github/workflows/ci.yml'], eolDate: '2029-04-30', eol: false, minEolDate: null, min_eol: null },
+                { repo: 'me/b', name: 'node', version: '>=18', source: 'package.json', release: '18', supports: '18+', open: true, runs: ['18', '22'], runsIn: ['.github/workflows/ci.yml'], eolDate: '2027-04-30', eol: false, minEolDate: '2025-04-30', min_eol: true },
+                { repo: 'me/c', name: 'node', version: '18', source: '.nvmrc', role: 'runs', release: '18', supports: '18', open: false, runs: ['18'], runsIn: ['.nvmrc'], eolDate: '2025-04-30', eol: true, minEolDate: null, min_eol: null },
+            ],
+        }));
+        render(<DependenciesPage />);
+        const table = within(await screen.findByRole('table', { name: 'Runtimes' }));
+
+        // "node >=20" running 26 is a supported release, not a floor with nothing known.
+        const current = table.getByRole('button', { name: '26' });
+        expect(current.closest('tr')).toHaveTextContent('Supported until 2029-04-30');
+        expect(table.queryByText('no upper limit')).not.toBeInTheDocument();
+        expect(table.getByRole('button', { name: '18, 22' }).closest('tr')).toHaveTextContent('also runs 18, EOL since 2025-04-30');
+        expect(table.getByRole('button', { name: '18' }).closest('tr')).toHaveTextContent('EOL since 2025-04-30');
+
+        fireEvent.click(current);
+        const detail = table.getByText('me/a').closest('li');
+        expect(detail).toHaveTextContent('runs 26');
+        expect(detail).toHaveTextContent('Dockerfile, .github/workflows/ci.yml');
+        expect(detail).toHaveTextContent('supports >=20 package.json');
+
+        // A version file is what runs and all there is: nothing more to say it supports.
+        fireEvent.click(table.getByRole('button', { name: '18' }));
+        expect(table.getByText('me/c').closest('li')).toHaveTextContent('runs 18');
+        expect(table.getByText('me/c').closest('li')).not.toHaveTextContent('supports');
+    });
+
+    describe('declared and never imported', () => {
+        const [react, vitest, fastapi] = payload.packages;
+        const withImports = { ...payload, packages: [{ ...react, imports: { files: 0, sites: 0, test_files: 0, kind: 'none', repos_read: 2, unused_repos: 1 } }, vitest, fastapi] };
+        const unused = {
+            repos_read: 3,
+            repos: [
+                {
+                    repo: 'me/a',
+                    packages: [
+                        { ecosystem: 'npm', name: 'moment', version: '^2.30.0', scope: 'prod', manifest: 'package.json', tree: { brings: 1, exclusive: 1 } },
+                        { ecosystem: 'npm', name: 'react', version: '^17.0.2', scope: 'prod', manifest: 'package.json', tree: { brings: 4, exclusive: 2 } },
+                    ],
+                    together: { tree: 40, removed: 5, vulnerabilities: 2 },
+                },
+                { repo: 'me/b', packages: [{ ecosystem: 'npm', name: 'left-pad', version: '^1.3.0', scope: 'prod', manifest: 'package.json', tree: null }], together: { tree: 12, removed: 0, vulnerabilities: 0 } },
+                { repo: 'me/c', packages: [{ ecosystem: 'pypi', name: 'six', version: '*', scope: 'prod', manifest: 'requirements.txt', tree: null }], together: null },
+            ],
+        };
+        const removal = {
+            repo: 'me/a', available: true, packages: [], tree: 40, remaining: 35, vulnerabilities: [], truncated: false,
+            removed: ['moment', 'react', 'scheduler', 'loose-envify', 'js-tokens'].map(name => ({ ecosystem: 'npm', name, version: '1.0.0' })),
+        };
+        const mock = (list = unused, inventory = withImports) => api.apiFetch.mockImplementation((path) => (
+            path === '/api/dependencies/unused' ? respond(list) : path.startsWith('/api/dependencies/removal') ? respond(removal) : respond(inventory)
+        ));
+
+        it('lists per repo what nothing imports, and what removing all of it would take off', async () => {
+            mock();
+            render(<DependenciesPage />);
+            const table = within(await screen.findByRole('table', { name: 'Unused dependencies' }));
+
+            expect(screen.getByText(/4 packages across 3 repos/)).toBeInTheDocument();
+            expect(table.getByText('me/a').closest('tr')).toHaveTextContent('moment, react');
+            expect(table.getByText('me/a').closest('tr')).toHaveTextContent('takes 5 packages of 40 · 2 known vulnerabilities');
+            // Nothing would leave: there is nothing to show.
+            expect(table.getByText('me/b').closest('tr')).toHaveTextContent('takes 0 packages of 12');
+            expect(table.getByText('me/c').closest('tr')).toHaveTextContent('no tree');
+            expect(table.getAllByRole('button')).toHaveLength(1);
+        });
+
+        it('says so when a repo has more of them than one request works out', async () => {
+            const packages = Array.from({ length: 60 }, (_, i) => ({ ecosystem: 'npm', name: `left-${i}`, version: '^1.0.0', scope: 'prod', manifest: 'package.json', tree: null }));
+            mock({ repos_read: 1, repos: [{ repo: 'me/a', packages, together: { tree: 400, removed: 90, vulnerabilities: 0 } }] });
+            render(<DependenciesPage />);
+            fireEvent.click(await screen.findByRole('button', { name: 'Show what would leave me/a' }));
+
+            const status = (await screen.findByText(/Removing them would take/)).closest('[role="status"]');
+            expect(status).toHaveTextContent('worked out for the first 50 of the 60');
+            const [asked] = api.apiFetch.mock.calls.map(([path]) => path).filter(path => path.startsWith('/api/dependencies/removal'));
+            expect(asked.split('package=')).toHaveLength(51);
+        });
+
+        it('shows what would leave a repo without all of them, asked for at once', async () => {
+            mock();
+            render(<DependenciesPage />);
+            fireEvent.click(await screen.findByRole('button', { name: 'Show what would leave me/a' }));
+
+            const status = (await screen.findByText(/Removing them would take/)).closest('[role="status"]');
+            expect(api.apiFetch).toHaveBeenCalledWith('/api/dependencies/removal?repo=me%2Fa&package=npm%3Amoment&package=npm%3Areact');
+            expect(status).toHaveTextContent('Removing them would take 5 packages of 40 off the tree of me/a:');
+            expect(status).toHaveTextContent('moment 1.0.0, react 1.0.0, scheduler 1.0.0');
+
+            expect(status).not.toHaveTextContent('worked out for the first');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Hide what would leave me/a' }));
+            expect(screen.queryByText(/Removing them would take/)).not.toBeInTheDocument();
+        });
+
+        it('names the first packages of a long list, and shows the first repos until asked for all', async () => {
+            const many = (count) => Array.from({ length: count }, (_, index) => ({ ecosystem: 'npm', name: `pkg-${index}`, version: '*', scope: 'prod', manifest: 'package.json', tree: null }));
+            mock({ repos_read: 12, repos: Array.from({ length: 12 }, (_, index) => ({ repo: `me/r${String(index).padStart(2, '0')}`, packages: many(index === 0 ? 11 : 1), together: null })) });
+            render(<DependenciesPage />);
+            const table = within(await screen.findByRole('table', { name: 'Unused dependencies' }));
+
+            expect(table.getByText('me/r00').closest('tr')).toHaveTextContent('pkg-7 and 3 more');
+            expect(table.queryByText('me/r10')).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Show all 12 repos' }));
+            expect(table.getByText('me/r11')).toBeInTheDocument();
+        });
+
+        it('stays out of the way with nothing to list, when the request fails, and before any import was read', async () => {
+            mock({ repos_read: 3, repos: [] });
+            const { unmount } = render(<DependenciesPage />);
+            await waitFor(() => expect(api.apiFetch).toHaveBeenCalledWith('/api/dependencies/unused'));
+            expect(screen.queryByText('Declared, never imported')).not.toBeInTheDocument();
+            unmount();
+
+            api.apiFetch.mockImplementation((path) => (path === '/api/dependencies/unused' ? respond({ error: 'x' }, false) : respond(withImports)));
+            render(<DependenciesPage />).unmount();
+
+            vi.clearAllMocks();
+            mock(unused, payload);
+            render(<DependenciesPage />);
+            await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+            expect(api.apiFetch).not.toHaveBeenCalledWith('/api/dependencies/unused');
+        });
+    });
+
+    describe('what a dependency brings along', () => {
+        const [react, vitest, fastapi] = payload.packages;
+        const withTrees = {
+            ...payload,
+            packages: [
+                {
+                    ...react, tree: { exclusive: 14, repos: 2 },
+                    usages: [{ ...react.usages[0], tree: { brings: 4, exclusive: 2 } }, { ...react.usages[1], tree: { brings: 30, exclusive: 12 } }],
+                },
+                { ...vitest, tree: null, usages: vitest.usages.map(u => ({ ...u, tree: null })) },
+                { ...fastapi, tree: null },
+            ],
+        };
+        const simulation = (overrides = {}) => ({
+            repo: 'me/a', available: true, packages: [{ name: 'react', status: 'direct' }], tree: 7, remaining: 5,
+            removed: [{ ecosystem: 'npm', name: 'react', version: '17.0.2' }, { ecosystem: 'npm', name: 'scheduler', version: '0.20.2' }],
+            vulnerabilities: [], truncated: false, ...overrides,
+        });
+        const mock = (removal = () => respond(simulation())) => api.apiFetch.mockImplementation((path) => (
+            path.startsWith('/api/dependencies/removal') ? removal(path) : respond(withTrees)
+        ));
+        const open = async () => {
+            render(<DependenciesPage />);
+            await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+            fireEvent.click(screen.getByText('react'));
+        };
+
+        it('shows what removing a package everywhere would take off, and what it brings into each repo', async () => {
+            mock();
+            await open();
+
+            expect(screen.getByRole('columnheader', { name: 'Would remove' })).toBeInTheDocument();
+            expect(screen.getByText('14')).toHaveAttribute('title', expect.stringContaining('added up over 2 repos'));
+            expect(screen.getByText('brings 4 · 2 only through it')).toBeInTheDocument();
+            expect(screen.getByText('brings 30 · 12 only through it')).toBeInTheDocument();
+            // Nothing was asked for yet: the simulation runs when it is opened.
+            expect(api.apiFetch).toHaveBeenCalledTimes(1);
+        });
+
+        it('simulates the removal in one repo when asked to, and lists what would leave', async () => {
+            mock(() => respond(simulation({ vulnerabilities: [{ id: 'GHSA-x', ecosystem: 'npm', name: 'scheduler', version: '0.20.2', severity: 'high' }] })));
+            await open();
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+
+            const status = (await screen.findByText(/Removing it would take/)).closest('[role="status"]');
+            expect(api.apiFetch).toHaveBeenCalledWith('/api/dependencies/removal?repo=me%2Fa&package=npm%3Areact');
+            expect(status).toHaveTextContent('Removing it would take 2 packages of 7 off the tree of me/a, and 1 known vulnerability with them:');
+            expect(status).toHaveTextContent('react 17.0.2, scheduler 0.20.2');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Hide removal' }));
+            expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        });
+
+        it('says so when nothing would leave, when the tree is not known, and when the request fails', async () => {
+            const answers = [
+                respond(simulation({ removed: [], remaining: 7 })),
+                respond(simulation({ available: false, removed: [], tree: 0, remaining: 0 })),
+                respond({ error: 'repo is required' }, false),
+            ];
+            mock(() => answers.shift());
+            await open();
+
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+            expect(await screen.findByText(/another of its dependencies requires react too/)).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Hide removal' }));
+
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+            expect(await screen.findByText(/do not record what requires what/)).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Hide removal' }));
+
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+            expect(await screen.findByRole('alert')).toHaveTextContent('repo is required');
+        });
+
+        it('sums up a long list of packages', async () => {
+            const removed = Array.from({ length: 45 }, (_, i) => ({ ecosystem: 'npm', name: `pkg-${i}`, version: '1.0.0' }));
+            mock(() => respond(simulation({ removed, tree: 60, remaining: 15 })));
+            await open();
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+
+            const status = (await screen.findByText(/Removing it would take/)).closest('[role="status"]');
+            expect(status).toHaveTextContent('45 packages of 60');
+            expect(status).toHaveTextContent('pkg-39 1.0.0 and 5 more');
+        });
+
+        it('says a tree too large to be kept whole cannot be simulated on', async () => {
+            mock(() => respond(simulation({ available: false, truncated: true, removed: [], tree: 0, remaining: 0 })));
+            await open();
+            fireEvent.click(screen.getAllByRole('button', { name: 'Simulate removal' })[0]);
+
+            expect(await screen.findByText(/pins more packages than a tree is kept for/)).toBeInTheDocument();
+        });
+
+        it('has no column for it while no lockfile records a tree', async () => {
+            render(<DependenciesPage />);
+            await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+            expect(screen.queryByRole('columnheader', { name: 'Would remove' })).not.toBeInTheDocument();
+        });
+    });
+
+    it('tells apart what only tests import, tooling nobody imports and what nothing imports', async () => {
+        const [react, fastapi, vitest] = payload.packages;
+        api.apiFetch.mockReturnValue(respond({
+            ...payload,
+            packages: [
+                {
+                    ...react, imports: { files: 40, sites: 55, test_files: 0, kind: 'code', repos_read: 2, unused_repos: 1 },
+                    usages: [
+                        { ...react.usages[0], imports: { files: 40, sites: 55, test_files: 0, kind: 'code' } },
+                        { ...react.usages[0], repo: 'acme/stale', imports: { files: 0, sites: 0, test_files: 0, kind: 'none' } },
+                    ],
+                },
+                { ...fastapi, imports: { files: 0, sites: 0, test_files: 9, kind: 'tests', repos_read: 1, unused_repos: 0 } },
+                { ...vitest, imports: { files: 0, sites: 0, test_files: 0, kind: 'tool', repos_read: 1, unused_repos: 0 } },
+                { ...vitest, name: 'left-pad', imports: { files: 0, sites: 0, test_files: 0, kind: 'none', repos_read: 1, unused_repos: 1 } },
+            ],
+        }));
+        render(<DependenciesPage />);
+        await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+
+        expect(screen.getByText('tests only')).toHaveAttribute('title', 'Imported in 9 files of tests, and nowhere else · read in 1 repo');
+        expect(screen.getByText('tooling').title).toMatch(/as expected/);
+        expect(screen.getByText('none found').title).toMatch(/may be a leftover/);
+        expect(screen.getByText('unused in 1')).toHaveAttribute('title', 'Declared and imported nowhere in 1 repo');
+
+        fireEvent.click(screen.getByText('react'));
+        expect(screen.getByText('imported in 40 files')).toBeInTheDocument();
+        expect(screen.getByText('no imports found')).toBeInTheDocument();
+
+        // Neither filter is after tests or tooling.
+        fireEvent.click(screen.getByLabelText('Not imported in some repo'));
+        expect(screen.getByText('react')).toBeInTheDocument();
+        expect(screen.getByText('left-pad')).toBeInTheDocument();
+        expect(screen.queryByText('fastapi')).not.toBeInTheDocument();
+        expect(screen.queryByText('vitest')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByLabelText('Not imported in some repo'));
+        fireEvent.click(screen.getByLabelText('Imported in 2 files or fewer'));
+        expect(screen.queryByText('react')).not.toBeInTheDocument();
+        expect(screen.getByText('left-pad')).toBeInTheDocument();
+        expect(screen.queryByText('fastapi')).not.toBeInTheDocument();
+        expect(screen.queryByText('vitest')).not.toBeInTheDocument();
     });
 
     it('offers no import filter while no repo had its files read', async () => {

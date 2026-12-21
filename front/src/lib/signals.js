@@ -2,6 +2,8 @@
 // The presentation logic lives here: which chip to show in the table and
 // which repos fall into each filter.
 
+import { runsOf, supportsOf } from './runtimes';
+
 /**
  * Signal types the front syncs. One is requested per request so that each
  * Worker invocation makes few calls to GitHub.
@@ -126,9 +128,9 @@ export function signalChips(repo) {
         if (rt.eolDate && rt.eolDate <= today) {
             chips.push({
                 key: `eol-${rt.name}`,
-                label: `EOL ${rt.name} ${rt.release}`,
+                label: `EOL ${rt.name} ${supportsOf(rt)}`,
                 tone: 'bad',
-                title: `${rt.name} ${rt.release} reached end of life on ${rt.eolDate} (declared in ${rt.source})`,
+                title: `${rt.name} ${supportsOf(rt)} reached end of life on ${rt.eolDate} (${runsOf(rt).length > 0 ? `runs it: ${(rt.runsIn || []).join(', ')}` : `declared in ${rt.source}`})`,
             });
         }
     }

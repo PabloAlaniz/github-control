@@ -119,7 +119,7 @@ export function ruleFinding(rule: AlertRule, repo: Record<string, any>, signals:
   if (when.eol_runtime) {
     const today = now.toISOString().slice(0, 10);
     const past = (signals.dependencies?.runtimes ?? []).filter((runtime: any) => typeof runtime.eolDate === 'string' && runtime.eolDate < today);
-    return past.length > 0 ? `${past.map((runtime: any) => `${runtime.name} ${runtime.release ?? runtime.version}`).join(', ')} past end of life` : null;
+    return past.length > 0 ? `${past.map((runtime: any) => `${runtime.name} ${Array.isArray(runtime.runs) && runtime.runs.length > 0 ? runtime.runs.join(', ') : runtime.supports ?? runtime.release ?? runtime.version}`).join(', ')} past end of life` : null;
   }
   return null;
 }

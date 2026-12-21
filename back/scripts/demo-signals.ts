@@ -21,10 +21,14 @@ import { buildInbox, type PullState } from '../src/lib/signals/inbox';
 import { summarizeScorecard } from '../src/lib/signals/scorecard';
 import { summarizeFindings, type Finding } from '../src/lib/signals/vulnerabilities';
 import { buildPolicy, parsePolicyDocument, policyBaseline, runCustomChecks } from '../src/domain/policy';
+import type { LockedPackage } from '../src/lib/signals/lockfiles';
+import { buildGraph, directImpacts } from '../src/lib/signals/lockgraph';
 import { parseManifest, type Dependency, type RuntimeDecl } from '../src/lib/signals/manifests';
 import { dedupeRuntimes } from '../src/lib/signals/runtimes';
+import { findRuntimeFiles, parseRuntimeFile } from '../src/lib/signals/runtime-files';
 import { summarizeAlerts, type SecurityAlert } from '../src/lib/signals/security';
 import { analyzeStandards } from '../src/lib/signals/standards';
+import { isToolPackage, pypiModules, type UsageRow } from '../src/lib/usage/resolve';
 
 const FILE = fileURLToPath(new URL('../../docs/demo/demo-data.json', import.meta.url).href);
 const POLICY = buildPolicy(parsePolicyDocument(
@@ -60,6 +64,8 @@ const MANIFESTS: Record<string, Record<string, string>> = {
       devDependencies: { typescript: '^5.8.3', vitest: '^3.2.0', eslint: '^9.28.0', tailwindcss: '^4.1.8' },
     }),
     '.nvmrc': '22\n',
+    // The manifest sets a floor; the image is what production runs.
+    Dockerfile: 'FROM node:24-alpine AS build\nWORKDIR /app\nCOPY . .\nRUN npm ci && npm run build\n\nFROM node:24-alpine\nCOPY --from=build /app/.next ./.next\nCMD ["node", "server.js"]\n',
   },
   'design-system': {
     'package.json': JSON.stringify({
@@ -98,6 +104,8 @@ const MANIFESTS: Record<string, Record<string, string>> = {
   'sdk-python': {
     'pyproject.toml': '[project]\nname = "acme-sdk"\nrequires-python = ">=3.10"\ndependencies = [\n  "httpx>=0.28",\n  "pydantic>=2.11",\n]\n',
     '.python-version': '3.12\n',
+    // A library is tested on every release it supports.
+    '.github/workflows/ci.yml': 'name: CI\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        python: ["3.10", "3.11", "3.12", "3.13"]\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: ${{ matrix.python }}\n      - run: pytest\n',
   },
   'checkout-api': {
     'go.mod': 'module github.com/acme/checkout-api\n\ngo 1.24\n\nrequire (\n\tgithub.com/go-chi/chi/v5 v5.2.1\n\tgithub.com/jackc/pgx/v5 v5.7.5\n\tgo.uber.org/zap v1.27.0\n)\n',
@@ -192,11 +200,39 @@ const TRANSITIVE: Record<string, [string, string[]][]> = {
 };
 
 /** A lockfile for the repo: each declared dependency at a resolved version, plus what it drags in. */
+/** Dependencies a repo still declares and no longer imports: the client it moved away from, the validation it dropped. */
+const LEFTOVERS: Record<string, string[]> = {
+  'analytics-dashboard': ['zod'],
+  'billing-worker': ['httpx'],
+  'data-pipeline': ['httpx'],
+};
+
+/**
+ * What the repo's source files import: everything it declares but its
+ * leftovers. Null where no file of a language whose imports are read was
+ * counted.
+ */
+function usage(repo: Row) {
+  const declared = dependencies(repo.name).items.filter((item) => item.ecosystem === 'npm' || item.ecosystem === 'pypi');
+  if (declared.length === 0) return null;
+  const rand = random(`${repo.name}:usage`);
+  const items: UsageRow[] = [];
+  for (const item of declared) {
+    // Tooling is run, not imported; what is left behind is a dependency of the product.
+    if (isToolPackage(item.ecosystem, item.name) || item.scope === 'dev' || LEFTOVERS[repo.name]?.includes(item.name)) continue;
+    const files = 1 + Math.floor(rand() * 30);
+    const module = item.ecosystem === 'pypi' ? pypiModules(item.name)[0] : item.name;
+    items.push([item.ecosystem, module, files, files + Math.floor(rand() * files), Math.floor(rand() * 6)]);
+  }
+  items.sort((a, b) => b[2] + b[4] - (a[2] + a[4]) || (a[1] < b[1] ? -1 : 1));
+  return { tree_sha: `demo-${repo.name}`, files_read: 40 + Math.floor(rand() * 400), total: items.length, items };
+}
+
 function lockfile(repo: Row, tidy: number) {
   const declared = dependencies(repo.name);
   const files: Record<string, string> = { npm: 'package-lock.json', pypi: 'poetry.lock', go: 'go.sum', cargo: 'Cargo.lock' };
   // The least tidy repos never committed one.
-  if (declared.items.length === 0 || tidy < 0.25) return { lockfiles: [], total: 0, ecosystems: {}, truncated: false, items: [] };
+  if (declared.items.length === 0 || tidy < 0.25) return { lockfiles: [], total: 0, ecosystems: {}, truncated: false, items: [], graph: null };
   const rand = random(`${repo.name}:lock`);
   const rows = new Map<string, [string, string, string]>();
   const add = (ecosystem: string, name: string, version: string) => rows.set(`${ecosystem}\n${name}\n${version}`, [ecosystem, name, version]);
@@ -218,7 +254,27 @@ function lockfile(repo: Row, tidy: number) {
   const items = [...rows.values()].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]));
   const ecosystems: Record<string, number> = {};
   for (const [ecosystem] of items) ecosystems[ecosystem] = (ecosystems[ecosystem] ?? 0) + 1;
-  return { lockfiles: Object.keys(ecosystems).map((ecosystem) => files[ecosystem]), total: items.length, ecosystems, truncated: false, items };
+
+  // The tree: each package that came along is required by one or two of the ones before it. go.sum records none.
+  const wanted = new Set(declared.items.map((item) => `${item.ecosystem}\n${item.ecosystem === 'pypi' ? item.name.toLowerCase() : item.name}`));
+  const treeRand = random(`${repo.name}:tree`);
+  const packages: LockedPackage[] = items.map(([ecosystem, name, version]) => ({
+    ecosystem: ecosystem as LockedPackage['ecosystem'], name, version,
+    ...(ecosystem === 'go' ? {} : { requires: [], direct: wanted.has(`${ecosystem}\n${name}`) }),
+  }));
+  for (const ecosystem of Object.keys(ecosystems).filter((name) => name !== 'go')) {
+    const parents = packages.filter((pkg) => pkg.ecosystem === ecosystem && pkg.direct);
+    for (const pkg of packages.filter((candidate) => candidate.ecosystem === ecosystem && !candidate.direct)) {
+      const count = treeRand() < 0.3 ? 2 : 1;
+      for (let i = 0; i < count && parents.length > 0; i++) parents[Math.floor(treeRand() * parents.length)].requires!.push([pkg.name, pkg.version]);
+      parents.push(pkg);
+    }
+  }
+  const graph = buildGraph(packages, []);
+  return {
+    lockfiles: Object.keys(ecosystems).map((ecosystem) => files[ecosystem]), total: items.length, ecosystems, truncated: false, items,
+    graph: graph && { ...graph, impact: directImpacts(packages, graph) },
+  };
 }
 /** Published advisories for the older versions in TRANSITIVE: [ecosystem, name, version, id, CVE, severity, summary, fixed]. */
 const ADVISORIES: [string, string, string, string, string | null, Finding['severity'], string, string][] = [
@@ -302,14 +358,16 @@ function dependencies(name: string) {
   const files = MANIFESTS[name] ?? {};
   const items: Dependency[] = [];
   const runtimes: RuntimeDecl[] = [];
+  const says = new Set(findRuntimeFiles(Object.keys(files)));
   for (const [path, text] of Object.entries(files)) {
+    if (says.has(path)) { runtimes.push(...parseRuntimeFile(path, text)); continue; }
     const parsed = parseManifest(path, text);
     items.push(...parsed.dependencies);
     runtimes.push(...parsed.runtimes);
   }
   const ecosystems: Record<string, number> = {};
   for (const item of items) ecosystems[item.ecosystem] = (ecosystems[item.ecosystem] ?? 0) + 1;
-  return { manifests: Object.keys(files), total: items.length, ecosystems, runtimes: dedupeRuntimes(runtimes), items };
+  return { manifests: Object.keys(files).filter((path) => !says.has(path)), total: items.length, ecosystems, runtimes: dedupeRuntimes(runtimes), provides: [], items };
 }
 
 function security(repo: Row) {
@@ -605,6 +663,8 @@ for (const repo of file.data.repos as Row[]) {
     lockfile: lockfile(repo, tidy),
   };
   (byKind as Row).vulnerabilities = vulnerabilities(byKind.lockfile);
+  const imports = usage(repo);
+  if (imports) (byKind as Row).usage = imports;
   for (const [kind, data] of Object.entries(byKind)) {
     signals.push({ id: signals.length + 1, full_name: repo.full_name, kind, data, checked_at: checkedAt });
   }

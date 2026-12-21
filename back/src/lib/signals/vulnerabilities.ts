@@ -1,5 +1,5 @@
 import type { SignalCollector } from './types';
-import { findLockfiles, parseLockfile, type LockedPackage } from './lockfiles';
+import { findLockfiles, lockedKey, parseLockfile, type LockedPackage } from './lockfiles';
 
 const API = 'https://api.osv.dev/v1';
 const TIMEOUT_MS = 15_000;
@@ -170,7 +170,7 @@ export const collectVulnerabilities: SignalCollector = async (ctx) => {
   for (const path of findLockfiles(await ctx.tree())) {
     const text = await ctx.readFile(path);
     if (text === null) continue;
-    for (const pkg of parseLockfile(path, text)) packages.set(`${pkg.ecosystem}\n${pkg.name}\n${pkg.version}`, pkg);
+    for (const pkg of parseLockfile(path, text)) packages.set(lockedKey(pkg), pkg);
   }
   const checked = [...packages.values()].slice(0, MAX_PACKAGES);
   if (checked.length === 0) return { enabled: true, ...summarizeFindings([], 0) };
