@@ -233,7 +233,8 @@ function parseYarnLock(text: string): LockedPackage[] {
 
 /** The text between the brackets of `key = [ … ]` in a TOML table, nested brackets and strings honoured. */
 function tomlArrayBody(table: string, key: string): string {
-  const start = new RegExp(`^${key}\\s*=\\s*\\[`, 'm').exec(table);
+  // The key is taken as written, whatever characters it has.
+  const start = new RegExp(`^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=\\s*\\[`, 'm').exec(table);
   if (!start) return '';
   let depth = 1;
   let quote = '';
@@ -287,7 +288,7 @@ function parseTomlPackages(ecosystem: LockedPackage['ecosystem'], flavor: 'cargo
         // What the project asks for only in a group or an extra is asked for all the same.
         if (project) wants.push(...inline(table('package.dev-dependencies')), ...inline(optional));
         // What a package requires only under an extra (`h2` under `http2`), for when something asks for it with that extra.
-        else extras = new Map([...optional.matchAll(/^("?)([\w.-]+)\1\s*=\s*\[/gm)].map((match) => [normal(match[2]), inline(tomlArrayBody(optional.slice(match.index), `${match[1]}${match[2].replace(/\./g, '\\.')}${match[1]}`))]));
+        else extras = new Map([...optional.matchAll(/^("?)([\w.-]+)\1\s*=\s*\[/gm)].map((match) => [normal(match[2]), inline(tomlArrayBody(optional.slice(match.index), `${match[1]}${match[2]}${match[1]}`))]));
       } else {
         // `[package.dependencies]`: `name = ">=1.0"`, `name = { version = "…" }`; older lockfiles give the second a table of its own.
         wants = [
