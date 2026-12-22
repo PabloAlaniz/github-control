@@ -14,6 +14,25 @@ describe('trafficSeries', () => {
         expect(lastReportedDay([])).toBeNull();
     });
 
+    it('treats recent days without any traffic as not reported yet', () => {
+        // Quiet repos report zeros up to today; the busy ones stop at 12-09.
+        const rows = [
+            { day: '2026-12-08', views: 4, clones: 9 },
+            { day: '2026-12-09', views: 0, clones: 7 },
+            { day: '2026-12-10', views: 0, clones: 0 },
+            { day: '2026-12-11', views: 0, clones: 0 },
+        ];
+        const series = denseDaily(rows, 'views', '2026-12-12');
+        // 12-09 had clones, so its 0 views are real; 12-10 and 12-11 are pending.
+        expect(series.map((point) => point.value)).toEqual([4, 0, null, null, null]);
+        expect(lastReportedDay(series)).toBe('2026-12-09');
+    });
+
+    it('keeps zero days older than the reporting lag', () => {
+        const rows = [{ day: '2026-12-01', views: 2 }, { day: '2026-12-05', views: 0 }];
+        expect(denseDaily(rows, 'views', '2026-12-12').slice(0, 5).map((point) => point.value)).toEqual([2, 0, 0, 0, 0]);
+    });
+
     it('averages over a trailing window', () => {
         expect(rollingAverage([1, 2, 3, 4], 3)).toEqual([null, null, 2, 3]);
         // A window with a day not reported yet has no average.

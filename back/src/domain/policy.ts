@@ -40,6 +40,8 @@
  *   dependencies:
  *     own: ['@acme/*']        # packages you publish yourself, by name pattern
  *     private: ['@acme/*']    # packages never asked about in a public registry
+ *     modules:                # Python packages imported under another name
+ *       acme-toolkit-lib: [acme_toolkit]
  *   templates:                # files that fix a check, opened as a pull request
  *     security:               # a standards check, or a custom check with `files`
  *       path: SECURITY.md
@@ -120,7 +122,7 @@ export interface Policy {
   delivery: DeliveryRules;
   signals: { scorecard: boolean; vulnerabilities: boolean; registry: boolean };
   /** What the dependency inventory is told about the packages. */
-  dependencies: { own: string[]; private: string[] };
+  dependencies: { own: string[]; private: string[]; modules: Record<string, string[]> };
   /** By check id: the file that makes it pass, written into a pull request. */
   templates: Record<string, Template>;
 }
@@ -196,6 +198,10 @@ const DocumentSchema = z.object({
   dependencies: z.object({
     own: z.array(z.string().min(1).max(200)).max(50),
     private: z.array(z.string().min(1).max(200)).max(50),
+    modules: z.record(
+      z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/, 'a package name is letters, digits, ".", "_" or "-"'),
+      z.array(z.string().regex(/^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/, 'a module is a dotted Python name, like "acme_toolkit" or "google.auth"')).min(1).max(10),
+    ).refine((modules) => Object.keys(modules).length <= 200, 'at most 200 packages'),
   }).partial().strict().optional(),
   templates: z.record(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, 'a template is named after a check id'), TemplateSchema)
     .refine((templates) => Object.keys(templates).length <= 30, 'at most 30 templates')
@@ -321,7 +327,10 @@ export function buildPolicy(document: PolicyDocument, legacy: LegacySettings = {
       vulnerabilities: document.signals?.known_vulnerabilities ?? false,
       registry: document.signals?.latest_versions ?? false,
     },
-    dependencies: { own: document.dependencies?.own ?? [], private: document.dependencies?.private ?? [] },
+    dependencies: {
+      own: document.dependencies?.own ?? [], private: document.dependencies?.private ?? [],
+      modules: document.dependencies?.modules ?? {},
+    },
     templates: { ...DEFAULT_TEMPLATES, ...document.templates },
   };
 }
@@ -376,7 +385,7 @@ export function serializePolicy(policy: Policy): string {
       known_vulnerabilities: policy.signals.vulnerabilities,
       latest_versions: policy.signals.registry,
     },
-    dependencies: { own: policy.dependencies.own, private: policy.dependencies.private },
+    dependencies: { own: policy.dependencies.own, private: policy.dependencies.private, modules: policy.dependencies.modules },
     templates: policy.templates,
   });
 }

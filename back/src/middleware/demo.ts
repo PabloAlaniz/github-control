@@ -30,7 +30,7 @@ const DRY_RUNS = [
   /^\/api\/metrics\/(aggregate|compare)$/,
   /^\/api\/traffic\/summary$/,
   /^\/api\/(growth|delivery)$/,
-  /^\/api\/dependencies(\/(locate|vulnerabilities))?$/,
+  /^\/api\/dependencies(\/(locate|unused|vulnerabilities))?$/,
   // MCP messages are POSTs; what a tool does goes through this guard again as its own request.
   /^\/api\/mcp$/,
 ];

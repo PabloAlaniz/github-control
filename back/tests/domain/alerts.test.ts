@@ -144,6 +144,8 @@ describe('policy rules', () => {
     [{ vulnerabilities_over: 0 }, { vulnerabilities: { total: 1 } }, '1 known vulnerability in pinned dependencies'],
     [{ vulnerabilities_over: 2 }, { vulnerabilities: { total: 5 } }, '5 known vulnerabilities in pinned dependencies'],
     [{ eol_runtime: true }, { dependencies: { runtimes: [{ name: 'node', release: '18', eolDate: '2025-04-30' }, { name: 'python', release: '3.12', eolDate: '2028-10-31' }] } }, 'node 18 past end of life'],
+    [{ eol_runtime: true }, { dependencies: { runtimes: [{ name: 'node', release: '18', supports: '18 - 20', eolDate: '2026-04-30' }] } }, 'node 18 - 20 past end of life'],
+    [{ eol_runtime: true }, { dependencies: { runtimes: [{ name: 'node', release: '18', supports: '18+', runs: ['16', '18'], eolDate: '2025-04-30' }] } }, 'node 16, 18 past end of life'],
   ])('%o holds when the signal says so', (when, signals, finding) => {
     const [condition] = run([rule(when)], [repo('api')], { 'acme/api': signals as any });
     expect(condition.detail.finding).toBe(finding);
@@ -161,6 +163,8 @@ describe('policy rules', () => {
     [{ vulnerabilities_over: 0 }, { vulnerabilities: { enabled: false } }],
     [{ vulnerabilities_over: 0 }, { vulnerabilities: { total: 0 } }],
     [{ eol_runtime: true }, { dependencies: { runtimes: [{ name: 'go', release: '1', eolDate: null }] } }],
+    // A minimum version with no upper limit: its end of life is not the repo's.
+    [{ eol_runtime: true }, { dependencies: { runtimes: [{ name: 'node', release: '20', supports: '20+', open: true, eolDate: null, minEolDate: '2026-04-30' }] } }],
   ])('%o stays quiet when it does not hold or was never synced', (when, signals) => {
     expect(run([rule(when)], [repo('api')], { 'acme/api': signals as any })).toEqual([]);
   });

@@ -55,7 +55,7 @@ describe('policy document', () => {
       growth: { backfillDays: 90 },
       delivery: { failurePatterns: ['^Revert\\b', '^hotfix([/_-]|\\b)'] },
       signals: { scorecard: true, vulnerabilities: false, registry: false },
-      dependencies: { own: [], private: [] },
+      dependencies: { own: [], private: [], modules: {} },
       templates: DEFAULT_TEMPLATES,
     });
   });
@@ -128,7 +128,7 @@ describe('policy document', () => {
   });
 
   it('takes the name patterns of the packages you publish, none by default', () => {
-    expect(buildPolicy({}).dependencies).toEqual({ own: [], private: [] });
+    expect(buildPolicy({}).dependencies).toEqual({ own: [], private: [], modules: {} });
     const { document, errors } = parsePolicyDocument("dependencies: { own: ['@acme/*', 'acme-*'] }");
     expect(errors).toEqual([]);
     const policy = buildPolicy(document!);
@@ -138,13 +138,26 @@ describe('policy document', () => {
     expect(parsePolicyDocument('dependencies: { mine: [] }').document).toBeNull();
   });
 
+  it('takes the modules of the Python packages imported under another name', () => {
+    const { document, errors } = parsePolicyDocument("dependencies: { modules: { acme-toolkit-lib: [acme_toolkit], google-auth: [google.auth, google.oauth2] } }");
+    expect(errors).toEqual([]);
+    const policy = buildPolicy(document!);
+    expect(policy.dependencies.modules).toEqual({ 'acme-toolkit-lib': ['acme_toolkit'], 'google-auth': ['google.auth', 'google.oauth2'] });
+    expect(buildPolicy(parsePolicyDocument(serializePolicy(policy)).document!).dependencies).toEqual(policy.dependencies);
+    // A module is a name to import, not a path or a pattern; a package with none says nothing.
+    expect(parsePolicyDocument("dependencies: { modules: { acme-toolkit-lib: ['acme-toolkit'] } }").document).toBeNull();
+    expect(parsePolicyDocument("dependencies: { modules: { acme-toolkit-lib: ['acme_toolkit/*'] } }").document).toBeNull();
+    expect(parsePolicyDocument('dependencies: { modules: { acme-toolkit-lib: [] } }').document).toBeNull();
+    expect(parsePolicyDocument('dependencies: { modules: [acme_toolkit] }').document).toBeNull();
+  });
+
   it('asks the registries for latest versions only when told to, leaving private packages out', () => {
     expect(buildPolicy({}).signals.registry).toBe(false);
     const { document, errors } = parsePolicyDocument("signals: { latest_versions: true }\ndependencies: { private: ['@acme/*'] }");
     expect(errors).toEqual([]);
     const policy = buildPolicy(document!);
     expect(policy.signals.registry).toBe(true);
-    expect(policy.dependencies).toEqual({ own: [], private: ['@acme/*'] });
+    expect(policy.dependencies).toEqual({ own: [], private: ['@acme/*'], modules: {} });
     expect(buildPolicy(parsePolicyDocument(serializePolicy(policy)).document!)).toEqual(policy);
   });
 

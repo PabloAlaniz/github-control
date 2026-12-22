@@ -13,8 +13,10 @@ claude mcp add --transport http github-control https://your-server.example/api/m
 | `get_repo` | One repo in full: metadata, notes, health breakdown and signals |
 | `list_alerts` | Open (or resolved) alerts |
 | `get_inbox` | Open pull requests and issues; filter by type, repo or requested reviewer |
-| `list_dependencies` | Packages and versions across repos, diverging majors, end-of-life runtimes |
+| `list_dependencies` | Packages and versions across repos, diverging majors, how much each one is imported and what it brings into each tree, end-of-life runtimes |
 | `find_package` | Every repo a package is in, transitive dependencies included, with the pinned versions |
+| `list_unused_dependencies` | Per repo, the dependencies it declares and no source file imports, tooling aside, with what removing all of them would take off its tree |
+| `simulate_dependency_removal` | What a repo's dependency tree would lose if it stopped declaring one or more packages: the packages nothing else needs, and the known vulnerabilities that would go with them |
 | `list_vulnerabilities` | Known vulnerabilities of the pinned versions, with the fix and the repos affected |
 | `list_services` | Services with their state and uptime |
 | `get_report` | What changed in the last days: highlights, growth, releases, alerts, CI, services |

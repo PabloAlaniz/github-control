@@ -79,8 +79,13 @@ export async function runFullSync(ctx: AppContext, options: SyncOptions = {}): P
         // A status GitHub could not be read for keeps what it had.
         const ci = await getBranchCiStatus(ctx.config, owner, name);
         if (ci) await ctx.storage.health.updateCiStatus(fullName, toCiStatusInput(ci));
-        // Traffic needs push access; repos without it are simply skipped.
-        await syncRepoTraffic(ctx, owner, name).catch(() => false);
+        // Traffic needs push access; repos without it are simply skipped. Other
+        // failures (a rate limit) are logged: the next sync fills the gap, since
+        // GitHub keeps 14 days.
+        await syncRepoTraffic(ctx, owner, name).catch((err: any) => {
+          console.warn(`Traffic sync failed for ${fullName}: ${err.message}`);
+          return false;
+        });
         // Star history for the trend charts; a repo it fails for keeps what it had.
         await syncRepoStars(ctx, owner, name).catch(() => false);
         // Signals fail per kind (missing permissions, disabled features) without failing the repo.

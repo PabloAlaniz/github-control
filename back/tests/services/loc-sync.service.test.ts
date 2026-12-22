@@ -231,6 +231,7 @@ describe('loc-sync.service', () => {
         tree_sha: 'tree-v1',
         files_read: 4,
         total: 6,
+        truncated: false,
         items: [
           ['npm', 'zod', 2, 2, 1],
           // One file, two statements: `fastapi` and `fastapi.responses`.
@@ -289,7 +290,7 @@ describe('loc-sync.service', () => {
       github.setEmpty(true);
       await runLocSync(ctx);
 
-      expect(await usage()).toEqual({ tree_sha: 'empty', files_read: 0, total: 0, items: [] });
+      expect(await usage()).toEqual({ tree_sha: 'empty', files_read: 0, total: 0, truncated: false, items: [] });
       expect(await storage.loc.listPending()).toEqual([]);
     });
 

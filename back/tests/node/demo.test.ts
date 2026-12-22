@@ -66,6 +66,7 @@ describe('demo mode: what it allows', () => {
       expect(demoAllows(mode, 'POST', '/api/dependencies')).toBe(true);
       expect(demoAllows(mode, 'POST', '/api/dependencies/locate')).toBe(true);
       expect(demoAllows(mode, 'POST', '/api/dependencies/vulnerabilities')).toBe(true);
+      expect(demoAllows(mode, 'POST', '/api/dependencies/unused')).toBe(true);
     }
     expect(demoAllows('readonly', 'POST', '/api/traffic/repo/acme/api/sync')).toBe(false);
   });

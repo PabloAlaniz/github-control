@@ -13,7 +13,7 @@
 import { Hono } from 'hono';
 import type { HttpEnv } from '../http/context';
 
-const SERVER_INFO = { name: 'github-control', version: '0.3.1' }; // x-release-please-version
+const SERVER_INFO = { name: 'github-control', version: '0.4.0' }; // x-release-please-version
 /** Protocol revisions this server speaks, newest first. */
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -150,7 +150,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'list_dependencies',
-    description: 'Which repositories use each package and at what version, where major versions diverge, and runtimes past their end of life.',
+    description: 'Which repositories use each package and at what version, where major versions diverge, how many source files import it (imports.kind says whether the product imports it, only its tests do, it is tooling nobody imports, or nothing does: "none" marks a possible leftover), what it adds to each repository\'s dependency tree (tree.brings, and tree.exclusive: the packages only it brings, which removing it would take off), and the runtimes of each repository: the releases it runs (runs, read from version files, Dockerfiles and workflows), the range its manifest supports, and whether it is past its end of life (eol).',
     readOnly: true,
     inputSchema: {
       type: 'object',
@@ -176,6 +176,40 @@ export const TOOLS: Tool[] = [
     async run(args, api) {
       if (typeof args.name !== 'string' || args.name.trim().length < 2) throw new ToolError('"name" must be a package name');
       return ask(api, 'GET', `/api/dependencies/locate?name=${encodeURIComponent(args.name.trim())}`);
+    },
+  },
+  {
+    name: 'list_unused_dependencies',
+    description: 'Per repository, the dependencies it declares and none of its source files imports, leaving out tooling and development-only packages, which are not meant to be imported: the candidates to remove. Each comes with what it brings into the repository\'s dependency tree, and each repository with what removing all of them at once would take off (`together`: packages removed out of the tree, and known vulnerabilities that would go). Imports are read from JavaScript, TypeScript and Python files only, and a package used without an import (from a config file, the command line, a plugin name) is not seen: verify in the repository before removing anything.',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: { repo: { type: 'string', description: 'Only this repository, as owner/name' } },
+    },
+    async run(args, api) {
+      const unused = await ask(api, 'GET', '/api/dependencies/unused');
+      const repos = typeof args.repo === 'string' ? unused.repos.filter((entry: any) => entry.repo.toLowerCase() === args.repo.toLowerCase()) : unused.repos;
+      return { repos_read: unused.repos_read, repos: repos.slice(0, 100) };
+    },
+  },
+  {
+    name: 'simulate_dependency_removal',
+    description: 'What would leave a repository\'s dependency tree if it stopped depending on one or more packages, all at once: the packages themselves, everything only they bring (what another dependency also requires stays), and the known vulnerabilities that would go with them. Read from the lockfiles as last synced: nothing is changed. `available` is false when the repository has no lockfile that records its tree, or one too large to keep whole (`truncated`). Use it to see what removing a dependency is really worth before doing it; list_dependencies says what each dependency brings in each repository (`tree`).',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repo: { type: 'string', description: 'The repository, as owner/name' },
+        packages: { type: 'array', items: { type: 'string' }, description: 'The direct dependencies to remove, by name, e.g. ["express"]. A name may say its ecosystem, for a repository that has the same name in two: "pypi:redis", "npm:redis"' },
+      },
+      required: ['repo', 'packages'],
+    },
+    async run(args, api) {
+      if (typeof args.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(args.repo)) throw new ToolError('"repo" must be a repository, as owner/name');
+      const packages = Array.isArray(args.packages) ? args.packages.filter((name): name is string => typeof name === 'string' && name.trim() !== '') : [];
+      if (packages.length === 0 || packages.length > 50) throw new ToolError('"packages" must list the dependencies to remove (1 to 50)');
+      const query = packages.map((name) => `package=${encodeURIComponent(name.trim())}`).join('&');
+      return ask(api, 'GET', `/api/dependencies/removal?repo=${encodeURIComponent(args.repo)}&${query}`);
     },
   },
   {
