@@ -21,7 +21,7 @@ export const NAV_ITEMS = [
     { path: '/search', label: 'Search', icon: FileSearch },
     { path: '/metrics', label: 'Metrics', icon: BarChart3, repoFilters: true },
     { path: '/growth', label: 'Growth', icon: Sprout, repoFilters: true },
-    { path: '/dependencies', label: 'Deps', icon: Package },
+    { path: '/dependencies', label: 'Deps', icon: Package, repoFilters: true },
     { path: '/activity', label: 'Activity', icon: Activity },
     { path: '/policy', label: 'Policy', icon: ScrollText },
     { path: '/embeds', label: 'Badges', icon: BadgeCheck },

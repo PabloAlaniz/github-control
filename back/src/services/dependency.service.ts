@@ -43,6 +43,14 @@ function resolvedVersions(locks: SignalRecord[]): Map<string, string[]> {
   return byPackage;
 }
 
+/** The repos a read covers: every repo the dashboard lists, or those of them that `only` names. */
+function scopeOf(repos: Record<string, any>[], only?: string[]): Set<string> {
+  const listed = repos.map((repo) => repo.full_name as string);
+  if (!only) return new Set(listed);
+  const wanted = new Set(only);
+  return new Set(listed.filter((name) => wanted.has(name)));
+}
+
 /** `repo \n ecosystem \n name` → what the dependency brings into that repo's tree, from its lockfiles. */
 function treeImpacts(locks: SignalRecord[]): Map<string, { brings: number; exclusive: number }> {
   const byPackage = new Map<string, { brings: number; exclusive: number }>();
@@ -57,14 +65,14 @@ function treeImpacts(locks: SignalRecord[]): Map<string, { brings: number; exclu
 /**
  * Cross-repo inventory built from the `dependencies` signal of active repos:
  * which packages are used, by which repo and at what version, plus the
- * runtimes each repo declares.
+ * runtimes each repo declares. `only` limits it to some of them.
  */
-export async function buildDependencyInventory(ctx: AppContext, now: Date = new Date()) {
-  return (await gatherInventory(ctx, now)).inventory;
+export async function buildDependencyInventory(ctx: AppContext, now: Date = new Date(), only?: string[]) {
+  return (await gatherInventory(ctx, now, only)).inventory;
 }
 
 /** The inventory, with the signals it was built from for whoever asks more of them. */
-async function gatherInventory(ctx: AppContext, now: Date) {
+async function gatherInventory(ctx: AppContext, now: Date, only?: string[]) {
   const [records, repos, locks, usage, registry] = await Promise.all([
     ctx.storage.signals.listSignals('dependencies'),
     ctx.storage.repos.listRepos(),
@@ -77,7 +85,7 @@ async function gatherInventory(ctx: AppContext, now: Date) {
   const resolved = resolvedVersions(locks);
   const impacts = treeImpacts(locks);
   const ownPatterns = policy.dependencies.own.map(globToRegExp);
-  const active = new Set(repos.map((repo) => repo.full_name as string));
+  const active = scopeOf(repos, only);
   const synced = records.filter((record) => active.has(record.full_name));
   const modules = knownModules(synced, policy.dependencies.modules);
   const importsOf = new Map(usage.map((record) => {
@@ -360,8 +368,8 @@ export interface UnusedDependencies {
  * config file, the command line, a plugin name) is not seen, so this is a
  * list to check, not to act on blindly.
  */
-export async function listUnusedDependencies(ctx: AppContext, now: Date = new Date()): Promise<UnusedDependencies> {
-  const [{ inventory, locks, usage, active }, findings] = await Promise.all([gatherInventory(ctx, now), ctx.storage.signals.listSignals('vulnerabilities')]);
+export async function listUnusedDependencies(ctx: AppContext, now: Date = new Date(), only?: string[]): Promise<UnusedDependencies> {
+  const [{ inventory, locks, usage, active }, findings] = await Promise.all([gatherInventory(ctx, now, only), ctx.storage.signals.listSignals('vulnerabilities')]);
   const byRepo = new Map<string, UnusedDependencies['repos'][number]['packages']>();
   for (const pkg of inventory.packages) {
     for (const use of pkg.usages) {
@@ -403,13 +411,13 @@ export interface PackageLocation {
  * the question to ask when a package turns out to be vulnerable. `query`
  * matches the name exactly, or as a substring when no exact match exists.
  */
-export async function locatePackage(ctx: AppContext, query: string): Promise<{ query: string; exact: boolean; repos: number; locations: PackageLocation[] }> {
+export async function locatePackage(ctx: AppContext, query: string, only?: string[]): Promise<{ query: string; exact: boolean; repos: number; locations: PackageLocation[] }> {
   const [locks, declared, repos] = await Promise.all([
     ctx.storage.signals.listSignals('lockfile'),
     ctx.storage.signals.listSignals('dependencies'),
     ctx.storage.repos.listRepos(),
   ]);
-  const active = new Set(repos.map((repo) => repo.full_name as string));
+  const active = scopeOf(repos, only);
   const wanted = query.trim().toLowerCase();
 
   const direct = new Set<string>();
@@ -464,12 +472,12 @@ export interface VulnerablePackage {
  * pinned version with the repos it is in, worst and most widespread first.
  * Built from the `vulnerabilities` signal: no lookups at request time.
  */
-export async function listVulnerabilities(ctx: AppContext) {
+export async function listVulnerabilities(ctx: AppContext, only?: string[]) {
   const [records, repos] = await Promise.all([
     ctx.storage.signals.listSignals('vulnerabilities'),
     ctx.storage.repos.listRepos(),
   ]);
-  const active = new Set(repos.map((repo) => repo.full_name as string));
+  const active = scopeOf(repos, only);
   const checked = records.filter((record) => active.has(record.full_name) && record.data.enabled === true);
 
   const rows = new Map<string, VulnerablePackage>();

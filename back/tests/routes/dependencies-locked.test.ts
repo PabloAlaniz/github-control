@@ -14,6 +14,13 @@ const get = async (path: string) => {
   const res = await app.request(path, { headers: { Authorization: `Bearer ${mockEnv.API_KEY}` } }, env);
   return { status: res.status, body: await res.json() as any };
 };
+const post = async (path: string, body: unknown) => {
+  const res = await app.request(path, {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { Authorization: `Bearer ${mockEnv.API_KEY}`, 'Content-Type': 'application/json' },
+  }, env);
+  return { status: res.status, body: await res.json() as any };
+};
 const dep = (ecosystem: string, name: string, version: string) => ({ ecosystem, name, version, major: version.replace(/\D*(\d+).*/, '$1'), scope: 'prod', manifest: 'package.json' });
 
 describe('dependencies with lockfiles', () => {
@@ -45,6 +52,43 @@ describe('dependencies with lockfiles', () => {
     const { body } = await get('/api/dependencies');
     expect(body.packages.find((pkg: any) => pkg.name === 'lodash').usages[0].resolved).toEqual([]);
     expect(body.locked).toEqual({ repos: 1, packages: 4 });
+  });
+
+  describe('limited to a list of repos', () => {
+    it('builds the inventory from those repos only, so shared and divergent packages are theirs', async () => {
+      const all = (await post('/api/dependencies', {})).body;
+      expect(all.repos_synced).toBe(2);
+      expect(all.packages.find((pkg: any) => pkg.name === 'react')).toMatchObject({ repo_count: 2, divergent: true });
+
+      const { status, body } = await post('/api/dependencies', { repos: ['acme/web', 'acme/gone'] });
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ repos_synced: 1, locked: { repos: 1, packages: 2 } });
+      expect(body.packages.map((pkg: any) => pkg.name).sort()).toEqual(['lodash', 'react']);
+      expect(body.packages.find((pkg: any) => pkg.name === 'react')).toMatchObject({ repo_count: 1, divergent: false, majors: ['19'] });
+    });
+
+    it('covers no repo when the list is empty, and never one the dashboard does not list', async () => {
+      expect((await post('/api/dependencies', { repos: [] })).body).toMatchObject({ repos_synced: 0, packages: [], runtimes: [] });
+      expect((await post('/api/dependencies/locate', { name: 'lodash', repos: ['acme/old'] })).body.locations).toEqual([]);
+    });
+
+    it('locates a package within them', async () => {
+      const { body } = await post('/api/dependencies/locate', { name: ' lodash ', repos: ['acme/web'] });
+      expect(body).toMatchObject({ query: 'lodash', exact: true, repos: 1 });
+      expect(body.locations.map((location: any) => location.repo)).toEqual(['acme/web']);
+      expect((await post('/api/dependencies/locate', { name: 'a' })).status).toBe(400);
+    });
+
+    it('lists the vulnerabilities of those repos only', async () => {
+      const found = { id: 'GHSA-1', aliases: [], ecosystem: 'npm', name: 'lodash', version: '4.17.15', severity: 'high', summary: 'x', fixed: null, url: 'https://osv.dev/vulnerability/GHSA-1' };
+      await storage.signals.upsertSignal('acme/api', 'vulnerabilities', { enabled: true, checked: 40, total: 1, items: [found] });
+      await storage.signals.upsertSignal('acme/web', 'vulnerabilities', { enabled: true, checked: 10, total: 1, items: [found] });
+
+      const { body } = await post('/api/dependencies/vulnerabilities', { repos: ['acme/web'] });
+      expect(body).toMatchObject({ enabled: false, repos_checked: 1, repos_affected: 1, packages_checked: 10, total: 1 });
+      expect(body.items[0].repos).toEqual(['acme/web']);
+      expect((await post('/api/dependencies/vulnerabilities', { repos: 'acme/web' })).status).toBe(400);
+    });
   });
 
   describe('locating a package', () => {
@@ -239,6 +283,10 @@ describe('dependencies with lockfiles', () => {
       const { status, body } = await get('/api/dependencies/unused');
 
       expect(status).toBe(200);
+      // Limited to a list of repos, it reads only those.
+      const scoped = (await post('/api/dependencies/unused', { repos: ['acme/web'] })).body;
+      expect(scoped.repos_read).toBe(1);
+      expect(scoped.repos.map((entry: any) => entry.repo)).toEqual(['acme/web']);
       expect(body).toEqual({
         repos_read: 2,
         repos: [

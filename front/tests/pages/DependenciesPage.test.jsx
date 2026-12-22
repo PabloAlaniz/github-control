@@ -7,6 +7,32 @@ import * as api from '@/lib/api';
 vi.mock('react-router-dom', () => ({ useNavigate: vi.fn() }));
 vi.mock('@/lib/api', () => ({ apiFetch: vi.fn() }));
 
+// The repo list the sidebar filters. Empty: no list, so the page covers every repo.
+let mockRepos = [];
+vi.mock('@/hooks', () => ({
+    useGithubData: () => ({
+        repos: mockRepos, loading: false, groups: [], fetchAll: () => {},
+        createGroup: () => {}, deleteGroup: () => {}, addRepoToGroup: () => {},
+    }),
+}));
+vi.mock('@/hooks/useSavedViews', () => ({
+    useSavedViews: () => ({ views: [], saveView: () => {}, deleteView: () => {} }),
+}));
+vi.mock('@/components/molecules/SavedViews', () => ({ SavedViews: () => null }));
+vi.mock('@/components/organisms/SidebarPanel', () => ({
+    SidebarPanel: ({ repoFilters, onRepoFilterChange }) => (
+        <select
+            aria-label="Visibility"
+            value={repoFilters.visibility}
+            onChange={(e) => onRepoFilterChange({ ...repoFilters, visibility: e.target.value })}
+        >
+            <option value="all">All</option>
+            <option value="private">Private</option>
+            <option value="public">Public</option>
+        </select>
+    ),
+}));
+
 const payload = {
     repos_synced: 2,
     packages: [
@@ -43,6 +69,8 @@ describe('DependenciesPage', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mockRepos = [];
+        window.history.replaceState(null, '', '/dependencies');
         router.useNavigate.mockReturnValue(navigate);
         api.apiFetch.mockReturnValue(respond(payload));
     });
@@ -58,6 +86,65 @@ describe('DependenciesPage', () => {
         expect(screen.getByText('divergent')).toBeInTheDocument();
         expect(screen.getByText('3 packages')).toBeInTheDocument();
         expect(within(screen.getByText('EOL runtimes').closest('div')).getByText('1')).toBeInTheDocument();
+    });
+
+    describe('with the repo filters of the sidebar', () => {
+        const posted = (path) => api.apiFetch.mock.calls.filter(([url, init]) => url === path && init?.method === 'POST').map(([, init]) => JSON.parse(init.body));
+
+        beforeEach(() => {
+            mockRepos = [
+                { fullName: 'me/a', name: 'a', isPrivate: false, groups: [] },
+                { fullName: 'me/b', name: 'b', isPrivate: true, groups: [] },
+            ];
+        });
+
+        it('asks for the inventory of the repos the filters leave, and says how many they are', async () => {
+            render(<DependenciesPage />);
+            await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument());
+            expect(posted('/api/dependencies')).toEqual([{ repos: ['me/a', 'me/b'] }]);
+            expect(screen.getByText(/2 of 2 repos in the current filter/)).toBeInTheDocument();
+
+            fireEvent.change(screen.getByLabelText('Visibility'), { target: { value: 'private' } });
+            await waitFor(() => expect(posted('/api/dependencies')).toHaveLength(2));
+            expect(posted('/api/dependencies')[1]).toEqual({ repos: ['me/b'] });
+            expect(screen.getByText(/1 of 2 repos in the current filter/)).toBeInTheDocument();
+            expect(window.location.search).toBe('?vis=private');
+        });
+
+        it('limits the vulnerabilities and the package finder to the same repos', async () => {
+            api.apiFetch.mockImplementation((path) => (
+                path === '/api/dependencies/vulnerabilities' ? respond({ enabled: true, repos_checked: 0, items: [] })
+                    : path === '/api/dependencies/locate' ? respond({ query: 'lodash', exact: true, repos: 0, locations: [] })
+                        : path === '/api/dependencies/unused' ? respond({ repos: [] })
+                            : respond({
+                                ...payload, locked: { repos: 1, packages: 3 },
+                                packages: payload.packages.map((pkg) => ({ ...pkg, imports: { files: 1, sites: 1, test_files: 0, repos_read: 1 } })),
+                            })
+            ));
+            render(<DependenciesPage />);
+            await waitFor(() => expect(posted('/api/dependencies/vulnerabilities')).toEqual([{ repos: ['me/a', 'me/b'] }]));
+            expect(posted('/api/dependencies/unused')).toEqual([{ repos: ['me/a', 'me/b'] }]);
+
+            fireEvent.change(screen.getByLabelText('Package name'), { target: { value: 'lodash' } });
+            fireEvent.submit(screen.getByRole('search', { name: 'Find a package' }));
+            await waitFor(() => expect(posted('/api/dependencies/locate')).toEqual([{ name: 'lodash', repos: ['me/a', 'me/b'] }]));
+        });
+
+        it('asks for nothing, and says so, when the filters leave no repo', async () => {
+            mockRepos = [{ fullName: 'me/a', name: 'a', isPrivate: false, groups: [] }];
+            window.history.replaceState(null, '', '/dependencies?vis=private');
+            render(<DependenciesPage />);
+
+            expect(await screen.findByText('No repos match the current filter')).toBeInTheDocument();
+            expect(api.apiFetch).not.toHaveBeenCalled();
+        });
+
+        it('tells an empty filter result from an instance without dependency data', async () => {
+            window.history.replaceState(null, '', '/dependencies?vis=private');
+            api.apiFetch.mockReturnValue(respond({ repos_synced: 0, packages: [], runtimes: [] }));
+            render(<DependenciesPage />);
+            expect(await screen.findByText('No dependency data for the repos in the current filter')).toBeInTheDocument();
+        });
     });
 
     it('filters by search, ecosystem and toggles', async () => {

@@ -19,7 +19,7 @@ curl -X POST -H "Authorization: Bearer $API_KEY" http://localhost:13337/api/sync
 | Metrics | `GET /api/metrics/{aggregate,latest,compare}`, `/api/metrics/repo/:owner/:repo`, `/api/metrics/snapshot/:date` |
 | Traffic | `GET /api/traffic/summary`, `/api/traffic/repo/:owner/:repo`, `POST /api/traffic/repo/:owner/:repo/sync` |
 | Signals | `GET /api/repos/:owner/:repo/signals`, `POST .../signals/sync?kinds=`, `POST .../branches/delete`, `POST .../config/apply` |
-| Dependencies | `GET /api/dependencies`, `GET /api/dependencies/locate?name=`, `GET /api/dependencies/unused`, `GET /api/dependencies/removal?repo=&package=` (repeat `package` to remove several at once; `pypi:redis` names the package of one ecosystem), `GET /api/dependencies/vulnerabilities` |
+| Dependencies | `GET/POST /api/dependencies`, `GET /api/dependencies/locate?name=`, `POST /api/dependencies/locate`, `GET/POST /api/dependencies/unused`, `GET /api/dependencies/removal?repo=&package=` (repeat `package` to remove several at once; `pypi:redis` names the package of one ecosystem), `GET/POST /api/dependencies/vulnerabilities` (the `POST` forms take `repos`, a list of full names, to cover only those) |
 | Webhooks | `POST /api/webhooks/github` (signed by GitHub, no API key), `GET /api/webhooks` |
 | Public (no sign-in, opt-in) | `GET /api/badges/:owner/:repo/:metric.svg`, `.../card.svg`, `/api/badges/summary.svg`, `GET /api/status`, `/api/status/badge.svg` |
 | Growth and delivery | `GET/POST /api/growth`, `GET /api/growth/repo/:owner/:repo`, `GET/POST /api/delivery`, `GET /api/delivery/repo/:owner/:repo` |

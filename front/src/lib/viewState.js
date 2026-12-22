@@ -89,3 +89,8 @@ export function writeViewQueryToUrl(query) {
     const url = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
     window.history.replaceState(window.history.state, '', url);
 }
+
+/** How many filters of a view query differ from the default (the tab is not a filter). */
+export function countActiveFilters(query = '') {
+    return [...new URLSearchParams(query).keys()].filter((key) => key !== 'tab').length;
+}

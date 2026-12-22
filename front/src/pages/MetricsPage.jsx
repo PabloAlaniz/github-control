@@ -11,17 +11,8 @@ import { apiFetch } from '../lib/api';
 import { parseLocalDate } from '../lib/formatters';
 import { TrafficOverview } from '../components/organisms/TrafficOverview';
 import { TrafficTrend } from '../components/organisms/TrafficTrend';
-import { SidebarPanel } from '../components/organisms/SidebarPanel';
-import { SavedViews } from '../components/molecules/SavedViews';
-import { useGithubData } from '../hooks';
-import { useRepoFilters } from '../hooks/useRepoFilters';
-import { useSavedViews } from '../hooks/useSavedViews';
+import { useRepoScope } from '../hooks/useRepoScope';
 import { useFullSync } from '../hooks/useFullSync';
-import { isInboxView } from '../lib/inbox';
-import { cycleGroups, EMPTY_GROUP_FILTER } from '../lib/groupFilter';
-import {
-  DEFAULT_VIEW_STATE, parseViewState, serializeViewState, writeViewQueryToUrl,
-} from '../lib/viewState';
 import {
   CHART_GRID_STROKE, chartTick, CHART_TOOLTIP_STYLE,
   CHART_TOOLTIP_LABEL_STYLE, CHART_LEGEND_STYLE
@@ -53,33 +44,7 @@ export function MetricsPage() {
   const sync = useFullSync(() => setReloadKey((k) => k + 1));
 
   // Same repo filters as the dashboard, kept in the URL so a view can be shared or saved.
-  const {
-    repos, groups, loading: reposLoading, fetchAll,
-    createGroup, deleteGroup, addRepoToGroup,
-  } = useGithubData();
-  const {
-    repoFilters, setRepoFilters,
-    healthFilter, setHealthFilter,
-    priorityFilter, setPriorityFilter,
-    applyFilters, baseRepos, visibleRepos,
-    languages, uncheckedHealthCount,
-  } = useRepoFilters(repos);
-  useEffect(() => { fetchAll(); }, [fetchAll]);
-
-  const viewQuery = useMemo(
-    () => serializeViewState({ tab: 'default', repoFilters, healthFilter, priorityFilter }),
-    [repoFilters, healthFilter, priorityFilter]
-  );
-  useEffect(() => { writeViewQueryToUrl(viewQuery); }, [viewQuery]);
-  const { views: savedViews, saveView, deleteView } = useSavedViews();
-
-  // The repos the metrics cover. A stable key, so a new array with the same repos does not refetch.
-  const repoKey = useMemo(() => visibleRepos.map(r => r.fullName).sort().join('\n'), [visibleRepos]);
-  // Without a repo list (none synced, or it failed to load) the metrics cover every repo.
-  const repoFilter = useMemo(
-    () => (repos.length === 0 ? undefined : (repoKey ? repoKey.split('\n') : [])),
-    [repos.length, repoKey]
-  );
+  const { repos, reposLoading, repoFilter, sidebar, filterCount } = useRepoScope();
 
   // Totals over time, then the per-repo changes across that period, for the filtered repos.
   useEffect(() => {
@@ -178,41 +143,10 @@ export function MetricsPage() {
     return ((current - prev) / prev * 100).toFixed(1);
   };
 
-  const sidebar = (
-    <SidebarPanel
-      activeTab="default"
-      repoFilters={repoFilters}
-      onRepoFilterChange={setRepoFilters}
-      healthFilter={healthFilter}
-      onHealthFilterChange={(e) => setHealthFilter(e.target.value)}
-      priorityFilter={priorityFilter}
-      onPriorityFilterChange={(e) => setPriorityFilter(e.target.value)}
-      languages={languages}
-      uncheckedHealthCount={uncheckedHealthCount}
-      groups={groups}
-      repos={baseRepos}
-      groupFilter={repoFilters.groups}
-      onCycleGroup={(value) => setRepoFilters(prev => ({ ...prev, groups: cycleGroups(prev.groups, value) }))}
-      onResetGroups={() => setRepoFilters(prev => ({ ...prev, groups: EMPTY_GROUP_FILTER }))}
-      onCreateGroup={createGroup}
-      onDeleteGroup={deleteGroup}
-      onAddToGroup={addRepoToGroup}
-      views={
-        <SavedViews
-          views={savedViews.filter((view) => !isInboxView(view))}
-          currentQuery={viewQuery}
-          onApply={(view) => applyFilters(parseViewState(view.query))}
-          onSave={saveView}
-          onDelete={deleteView}
-          onReset={() => applyFilters(DEFAULT_VIEW_STATE)}
-        />
-      }
-    />
-  );
-
   return (
     <DashboardLayout
       sidebar={sidebar}
+      filterCount={filterCount}
       stats={
         <div className="space-y-4">
           <header className="flex items-center justify-between">
