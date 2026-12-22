@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { SearchInput } from '../../molecules/SearchInput';
 import { FilterGroup } from '../../molecules/FilterGroup';
 import { Select } from '../../atoms/Select';
@@ -11,7 +11,8 @@ import { Badge } from '../../atoms/Badge';
 import { ColorDot } from '../../atoms/ColorDot';
 import { cn } from '../../../lib/utils';
 import { cycleGroups, groupState, EMPTY_GROUP_FILTER } from '../../../lib/groupFilter';
-import { ChevronDown, ChevronRight, Plus, X, Folder, Layers, Trash2, Check, Ban } from 'lucide-react';
+import { FilterPanelContext } from '../../../lib/filterPanel';
+import { ChevronDown, ChevronRight, Plus, X, Folder, Layers, Trash2, Check, Ban, PanelLeftClose } from 'lucide-react';
 
 function CollapsibleSection({ title, defaultOpen = true, children }) {
     const [open, setOpen] = useState(defaultOpen);
@@ -411,6 +412,8 @@ export function SidebarPanel({
     // Optional slot for saved views (repo tabs only)
     views,
 }) {
+    // Inside a layout that can put the panel away, the panel carries the control that does it.
+    const panel = useContext(FilterPanelContext);
     const isRepoTab = activeTab === 'default' || activeTab === 'testing';
     const isServiceTab = activeTab === 'infrastructure';
 
@@ -437,12 +440,22 @@ export function SidebarPanel({
         <Card className="h-full flex flex-col bg-white border-r border-gray-200 rounded-none h-[calc(100vh-64px)] overflow-hidden">
             {/* Search - sticky top */}
             <div className="p-3 border-b border-gray-100 bg-white sticky top-0 z-10">
-                <SearchInput
-                    placeholder={isRepoTab ? 'Search repos...' : 'Search services...'}
-                    value={searchValue}
-                    onChange={onSearchChange}
-                    className="w-full"
-                />
+                <div className="flex items-center gap-1">
+                    <SearchInput
+                        placeholder={isRepoTab ? 'Search repos...' : 'Search services...'}
+                        value={searchValue}
+                        onChange={onSearchChange}
+                        className="min-w-0 flex-1"
+                    />
+                    {panel && (
+                        <Button
+                            type="button" variant="ghost" size="icon" onClick={panel.hide}
+                            aria-label="Hide filters" title="Hide filters" className="shrink-0 text-gray-500"
+                        >
+                            <PanelLeftClose size={18} aria-hidden="true" />
+                        </Button>
+                    )}
+                </div>
                 {isRepoTab && (
                     <a
                         href={`/search${searchValue?.trim() ? `?q=${encodeURIComponent(searchValue.trim())}` : ''}`}

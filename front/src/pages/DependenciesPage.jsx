@@ -11,10 +11,27 @@ import { Checkbox } from '../components/atoms/Checkbox';
 import { RepoLink } from '../components/atoms/RepoLink';
 import { SearchInput } from '../components/molecules/SearchInput';
 import { ErrorState } from '../components/molecules/ErrorState';
+import { useRepoScope } from '../hooks/useRepoScope';
 import { apiFetch } from '../lib/api';
 import { fuzzyFilter } from '../lib/fuzzy';
 import { groupRuntimes } from '../lib/runtimes';
 import { cn } from '../lib/utils';
+
+/**
+ * Reads a dependencies endpoint: about every repo when `repos` is undefined,
+ * or about the repos of the current filter (in the body, because the list can be long).
+ */
+function readDependencies(path, repos, body = {}) {
+    if (!repos) {
+        const query = new URLSearchParams(body).toString();
+        return apiFetch(`/api/dependencies${path}${query ? `?${query}` : ''}`);
+    }
+    return apiFetch(`/api/dependencies${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, repos }),
+    });
+}
 
 const MAX_ROWS = 200;
 /** Files importing a package, across repos, up to which it counts as rarely imported. */
@@ -128,11 +145,13 @@ function RuntimeTable({ runtimes }) {
 }
 
 /** Looks for a package in every repo's lockfiles: the direct dependencies and everything they bring along. */
-function PackageFinder() {
+function PackageFinder({ repos }) {
     const [name, setName] = useState('');
     const [result, setResult] = useState(null);
     const [error, setError] = useState('');
     const [searching, setSearching] = useState(false);
+    // An answer about other repos is no answer for these.
+    useEffect(() => { setResult(null); setError(''); }, [repos]);
 
     const find = async (event) => {
         event.preventDefault();
@@ -140,7 +159,7 @@ function PackageFinder() {
         setSearching(true);
         setError('');
         try {
-            const res = await apiFetch(`/api/dependencies/locate?name=${encodeURIComponent(name.trim())}`);
+            const res = await readDependencies('/locate', repos, { name: name.trim() });
             const body = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
             setResult(body);
@@ -210,19 +229,19 @@ const SEVERITY_TONES = {
 const SEVERITIES = ['critical', 'high', 'moderate', 'low', 'unknown'];
 
 /** Known vulnerabilities of the versions pinned in lockfiles, across repos. Loads on its own. */
-function Vulnerabilities() {
+function Vulnerabilities({ repos }) {
     const [data, setData] = useState(null);
     const [severity, setSeverity] = useState('all');
     const [showAll, setShowAll] = useState(false);
 
     useEffect(() => {
         let active = true;
-        apiFetch('/api/dependencies/vulnerabilities')
+        readDependencies('/vulnerabilities', repos)
             .then((res) => (res.ok ? res.json() : null))
             .then((body) => { if (active && typeof body?.enabled === 'boolean') setData(body); })
             .catch(() => {});
         return () => { active = false; };
-    }, []);
+    }, [repos]);
 
     if (!data) return null;
     const items = data.items ?? [];
@@ -413,17 +432,29 @@ export function DependenciesPage() {
     const [behindOnly, setBehindOnly] = useState(false);
     const [openRows, setOpenRows] = useState(new Set());
 
-    const load = async () => {
-        setError(null);
-        try {
-            const res = await apiFetch('/api/dependencies');
-            if (!res.ok) throw new Error('Failed to fetch dependencies');
-            setData(await res.json());
-        } catch (err) {
-            setError(err.message);
+    // Same repo filters as the dashboard: the inventory covers the repos they leave.
+    const { reposLoading, repoFilter, sidebar, filterCount, scopeNote } = useRepoScope();
+    const noRepos = repoFilter?.length === 0;
+    const [reloadKey, setReloadKey] = useState(0);
+    const load = () => setReloadKey((key) => key + 1);
+
+    useEffect(() => {
+        if (reposLoading) return undefined;
+        if (noRepos) {
+            setData(null);
+            return undefined;
         }
-    };
-    useEffect(() => { load(); }, []);
+        let active = true;
+        setError(null);
+        readDependencies('', repoFilter)
+            .then(async (res) => {
+                if (!res.ok) throw new Error('Failed to fetch dependencies');
+                const body = await res.json();
+                if (active) setData(body);
+            })
+            .catch((err) => { if (active) setError(err.message); });
+        return () => { active = false; };
+    }, [repoFilter, reposLoading, noRepos, reloadKey]);
 
     const packages = data?.packages || [];
     const runtimes = data?.runtimes || [];
@@ -454,6 +485,8 @@ export function DependenciesPage() {
 
     return (
         <DashboardLayout
+            sidebar={sidebar}
+            filterCount={filterCount}
             stats={
                 <div className="space-y-4">
                     <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -463,7 +496,10 @@ export function DependenciesPage() {
                         </Button>
                         <div className="min-w-48 flex-1">
                             <Text variant="h2">Dependencies</Text>
-                            <Text variant="muted">Direct dependencies and runtimes declared across your repos</Text>
+                            <Text variant="muted">
+                                Direct dependencies and runtimes declared across your repos
+                                {scopeNote && ` · ${scopeNote}`}
+                            </Text>
                         </div>
                     </header>
                     <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
@@ -476,11 +512,18 @@ export function DependenciesPage() {
                 </div>
             }
         >
-            {!data ? (
+            {noRepos ? (
+                <Card className="p-8 text-center">
+                    <h3 className="text-sm font-semibold text-gray-900">No repos match the current filter</h3>
+                    <Text variant="muted" className="mt-1">Change the filters in the sidebar to see their dependencies.</Text>
+                </Card>
+            ) : !data ? (
                 <Text variant="muted">Loading...</Text>
             ) : data.repos_synced === 0 ? (
                 <Card className="p-8 text-center">
-                    <h3 className="text-sm font-semibold text-gray-900">No dependency data yet</h3>
+                    <h3 className="text-sm font-semibold text-gray-900">
+                        {filterCount > 0 ? 'No dependency data for the repos in the current filter' : 'No dependency data yet'}
+                    </h3>
                     <Text variant="muted" className="mt-1">
                         Select repos on the dashboard and run “Sync signals” to read their manifests.
                     </Text>
@@ -488,8 +531,8 @@ export function DependenciesPage() {
             ) : (
                 <div className="space-y-6">
                     <RuntimeTable runtimes={runtimes} />
-                    {data.locked?.repos > 0 && <Vulnerabilities />}
-                    {data.locked?.repos > 0 && <PackageFinder />}
+                    {data.locked?.repos > 0 && <Vulnerabilities repos={repoFilter} />}
+                    {data.locked?.repos > 0 && <PackageFinder repos={repoFilter} />}
 
                     <Card className="overflow-hidden">
                         <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-gray-100">

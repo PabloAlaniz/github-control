@@ -26,10 +26,11 @@ const GITHUB_READS = [
 const DRY_RUNS = [
   /^\/api\/policy\/plan$/,
   /^\/api\/remediation\/plan$/,
-  // Filtered metrics and traffic reads (POST only because the repo list can be long).
+  // Filtered reads (POST only because the repo list can be long).
   /^\/api\/metrics\/(aggregate|compare)$/,
   /^\/api\/traffic\/summary$/,
   /^\/api\/(growth|delivery)$/,
+  /^\/api\/dependencies(\/(locate|vulnerabilities))?$/,
   // MCP messages are POSTs; what a tool does goes through this guard again as its own request.
   /^\/api\/mcp$/,
 ];

@@ -32,12 +32,20 @@ function resolvedVersions(locks: SignalRecord[]): Map<string, string[]> {
   return byPackage;
 }
 
+/** The repos a read covers: every repo the dashboard lists, or those of them that `only` names. */
+function scopeOf(repos: Record<string, any>[], only?: string[]): Set<string> {
+  const listed = repos.map((repo) => repo.full_name as string);
+  if (!only) return new Set(listed);
+  const wanted = new Set(only);
+  return new Set(listed.filter((name) => wanted.has(name)));
+}
+
 /**
  * Cross-repo inventory built from the `dependencies` signal of active repos:
  * which packages are used, by which repo and at what version, plus the
- * runtimes each repo declares.
+ * runtimes each repo declares. `only` limits it to some of them.
  */
-export async function buildDependencyInventory(ctx: AppContext, now: Date = new Date()) {
+export async function buildDependencyInventory(ctx: AppContext, now: Date = new Date(), only?: string[]) {
   const [records, repos, locks, usage, registry] = await Promise.all([
     ctx.storage.signals.listSignals('dependencies'),
     ctx.storage.repos.listRepos(),
@@ -50,7 +58,7 @@ export async function buildDependencyInventory(ctx: AppContext, now: Date = new 
   const resolved = resolvedVersions(locks);
   const importsOf = new Map(usage.map((record) => [record.full_name, indexUsage((record.data.items ?? []) as UsageRow[])]));
   const ownPatterns = policy.dependencies.own.map(globToRegExp);
-  const active = new Set(repos.map((repo) => repo.full_name as string));
+  const active = scopeOf(repos, only);
   const synced = records.filter((record) => active.has(record.full_name));
   const today = now.toISOString().slice(0, 10);
 
@@ -178,13 +186,13 @@ export interface PackageLocation {
  * the question to ask when a package turns out to be vulnerable. `query`
  * matches the name exactly, or as a substring when no exact match exists.
  */
-export async function locatePackage(ctx: AppContext, query: string): Promise<{ query: string; exact: boolean; repos: number; locations: PackageLocation[] }> {
+export async function locatePackage(ctx: AppContext, query: string, only?: string[]): Promise<{ query: string; exact: boolean; repos: number; locations: PackageLocation[] }> {
   const [locks, declared, repos] = await Promise.all([
     ctx.storage.signals.listSignals('lockfile'),
     ctx.storage.signals.listSignals('dependencies'),
     ctx.storage.repos.listRepos(),
   ]);
-  const active = new Set(repos.map((repo) => repo.full_name as string));
+  const active = scopeOf(repos, only);
   const wanted = query.trim().toLowerCase();
 
   const direct = new Set<string>();
@@ -239,12 +247,12 @@ export interface VulnerablePackage {
  * pinned version with the repos it is in, worst and most widespread first.
  * Built from the `vulnerabilities` signal: no lookups at request time.
  */
-export async function listVulnerabilities(ctx: AppContext) {
+export async function listVulnerabilities(ctx: AppContext, only?: string[]) {
   const [records, repos] = await Promise.all([
     ctx.storage.signals.listSignals('vulnerabilities'),
     ctx.storage.repos.listRepos(),
   ]);
-  const active = new Set(repos.map((repo) => repo.full_name as string));
+  const active = scopeOf(repos, only);
   const checked = records.filter((record) => active.has(record.full_name) && record.data.enabled === true);
 
   const rows = new Map<string, VulnerablePackage>();

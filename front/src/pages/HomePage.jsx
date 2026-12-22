@@ -31,7 +31,7 @@ import { useHotkeys } from '../hooks/useHotkeys';
 import { buildCommands } from '../lib/commands';
 import { cycleGroups, EMPTY_GROUP_FILTER } from '../lib/groupFilter';
 import {
-    DEFAULT_VIEW_STATE, parseViewState, readViewStateFromUrl,
+    countActiveFilters, DEFAULT_VIEW_STATE, parseViewState, readViewStateFromUrl,
     serializeViewState, writeViewQueryToUrl,
 } from '../lib/viewState';
 import { logout } from '../lib/auth';
@@ -179,6 +179,7 @@ export function HomePage() {
                         }
                     />
                 }
+                filterCount={isRepoTab ? countActiveFilters(viewQuery) : 0}
                 stats={
                     <div className="space-y-4">
                         <HomeHeader

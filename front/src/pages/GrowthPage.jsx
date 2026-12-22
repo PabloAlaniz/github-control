@@ -7,17 +7,8 @@ import { DashboardLayout } from '../components/templates/DashboardLayout';
 import { Card } from '../components/atoms/Card';
 import { Text } from '../components/atoms/Text';
 import { Select } from '../components/atoms/Select';
-import { SidebarPanel } from '../components/organisms/SidebarPanel';
-import { SavedViews } from '../components/molecules/SavedViews';
-import { useGithubData } from '../hooks';
-import { useRepoFilters } from '../hooks/useRepoFilters';
-import { useSavedViews } from '../hooks/useSavedViews';
+import { useRepoScope } from '../hooks/useRepoScope';
 import { apiFetch } from '../lib/api';
-import { isInboxView } from '../lib/inbox';
-import { cycleGroups, EMPTY_GROUP_FILTER } from '../lib/groupFilter';
-import {
-  DEFAULT_VIEW_STATE, parseViewState, serializeViewState, writeViewQueryToUrl,
-} from '../lib/viewState';
 import {
   CHART_GRID_STROKE, chartTick, CHART_TOOLTIP_STYLE, CHART_TOOLTIP_LABEL_STYLE, CHART_LEGEND_STYLE,
 } from '../lib/chartTheme';
@@ -248,27 +239,7 @@ export function GrowthPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const {
-    repos, groups, loading: reposLoading, fetchAll, createGroup, deleteGroup, addRepoToGroup,
-  } = useGithubData();
-  const {
-    repoFilters, setRepoFilters, healthFilter, setHealthFilter, priorityFilter, setPriorityFilter,
-    applyFilters, baseRepos, visibleRepos, languages, uncheckedHealthCount,
-  } = useRepoFilters(repos);
-  useEffect(() => { fetchAll(); }, [fetchAll]);
-
-  const viewQuery = useMemo(
-    () => serializeViewState({ tab: 'default', repoFilters, healthFilter, priorityFilter }),
-    [repoFilters, healthFilter, priorityFilter],
-  );
-  useEffect(() => { writeViewQueryToUrl(viewQuery); }, [viewQuery]);
-  const { views: savedViews, saveView, deleteView } = useSavedViews();
-
-  const repoKey = useMemo(() => visibleRepos.map((r) => r.fullName).sort().join('\n'), [visibleRepos]);
-  const repoFilter = useMemo(
-    () => (repos.length === 0 ? undefined : (repoKey ? repoKey.split('\n') : [])),
-    [repos.length, repoKey],
-  );
+  const { repos, reposLoading, repoFilter, sidebar, filterCount } = useRepoScope();
 
   useEffect(() => {
     if (reposLoading) return undefined;
@@ -303,43 +274,12 @@ export function GrowthPage() {
   const merged = report ? CLASSES.reduce((sum, c) => sum + report.pullRequests[c.key].merged, 0) : 0;
   const aiMerged = report ? report.pullRequests.autonomous.merged + report.pullRequests.assisted.merged : 0;
 
-  const sidebar = (
-    <SidebarPanel
-      activeTab="default"
-      repoFilters={repoFilters}
-      onRepoFilterChange={setRepoFilters}
-      healthFilter={healthFilter}
-      onHealthFilterChange={(e) => setHealthFilter(e.target.value)}
-      priorityFilter={priorityFilter}
-      onPriorityFilterChange={(e) => setPriorityFilter(e.target.value)}
-      languages={languages}
-      uncheckedHealthCount={uncheckedHealthCount}
-      groups={groups}
-      repos={baseRepos}
-      groupFilter={repoFilters.groups}
-      onCycleGroup={(value) => setRepoFilters((prev) => ({ ...prev, groups: cycleGroups(prev.groups, value) }))}
-      onResetGroups={() => setRepoFilters((prev) => ({ ...prev, groups: EMPTY_GROUP_FILTER }))}
-      onCreateGroup={createGroup}
-      onDeleteGroup={deleteGroup}
-      onAddToGroup={addRepoToGroup}
-      views={(
-        <SavedViews
-          views={savedViews.filter((view) => !isInboxView(view))}
-          currentQuery={viewQuery}
-          onApply={(view) => applyFilters(parseViewState(view.query))}
-          onSave={saveView}
-          onDelete={deleteView}
-          onReset={() => applyFilters(DEFAULT_VIEW_STATE)}
-        />
-      )}
-    />
-  );
-
   const hasData = report && report.current.commits + report.previous.commits > 0;
 
   return (
     <DashboardLayout
       sidebar={sidebar}
+      filterCount={filterCount}
       stats={(
         <div className="space-y-4">
           <header className="flex flex-wrap items-center justify-between gap-4">
