@@ -292,6 +292,25 @@ dependencies {
     expect(names(parseManifest('Lib.fsproj', '<Project />'))).toEqual([]);
   });
 
+  it('parses composer.json, leaving out what is not a package', () => {
+    const result = parseManifest('composer.json', JSON.stringify({
+      name: 'acme/shop',
+      require: {
+        php: '^8.2', 'ext-json': '*', 'lib-curl': '*', 'composer-runtime-api': '^2.2',
+        'laravel/framework': '^10.10', 'Acme/Money': '~2.1 || ^3.0', 'acme/theme': 'dev-release-2', 'acme/broken': { version: '1' },
+      },
+      'require-dev': { 'phpunit/phpunit': '^10.1' },
+    }));
+    // Composer names are the same whatever their case.
+    expect(names(result)).toEqual(['laravel/framework@^10.10:prod', 'acme/money@~2.1 || ^3.0:prod', 'acme/theme@dev-release-2:prod', 'phpunit/phpunit@^10.1:dev']);
+    // A branch is not a version, whatever digits its name has.
+    expect(result.dependencies.map((d) => [d.ecosystem, d.major])).toEqual([['composer', '10'], ['composer', '2'], ['composer', null], ['composer', '10']]);
+    // PHP writes an empty object as an empty list.
+    expect(names(parseManifest('composer.json', '{"require": []}'))).toEqual([]);
+    expect(names(parseManifest('composer.json', '{'))).toEqual([]);
+    expect(findManifests(['composer.json', 'composer.lock', 'vendor/acme/money/composer.json', 'plugins/a/composer.json'])).toEqual(['composer.json', 'plugins/a/composer.json']);
+  });
+
   it('parses Cargo.toml', () => {
     const result = parseManifest('Cargo.toml', `
 [package]

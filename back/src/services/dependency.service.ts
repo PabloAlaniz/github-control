@@ -1,7 +1,7 @@
 import type { AppContext } from '../application/context';
 import type { SignalRecord } from '../application/ports/storage';
 import { globToRegExp, resolvePolicy } from '../domain/policy';
-import { majorOf } from '../lib/signals/manifests';
+import { canonicalName, majorOf } from '../lib/signals/manifests';
 import { packageKey, simulateRemoval, type ImpactRow, type LockGraph } from '../lib/signals/lockgraph';
 import { refreshRuntimes } from '../lib/signals/runtimes';
 import { compareVersions } from '../lib/signals/vulnerabilities';
@@ -25,18 +25,14 @@ interface Usage {
 
 type LockRow = [ecosystem: string, name: string, version: string];
 
-const ECOSYSTEMS = ['npm', 'pypi', 'go', 'cargo', 'rubygems', 'maven', 'nuget'];
-
-/** Python package names are compared ignoring case and `-`/`_`/`.` (PEP 503), NuGet ones ignoring case; the rest are exact. */
-const normalize = (ecosystem: string, name: string) =>
-  (ecosystem === 'pypi' ? name.toLowerCase().replace(/[-_.]+/g, '-') : ecosystem === 'nuget' ? name.toLowerCase() : name);
+const ECOSYSTEMS = ['npm', 'pypi', 'go', 'cargo', 'rubygems', 'maven', 'nuget', 'composer'];
 
 /** `repo \n ecosystem \n name` → the versions that repo's lockfiles pin for it. */
 function resolvedVersions(locks: SignalRecord[]): Map<string, string[]> {
   const byPackage = new Map<string, string[]>();
   for (const record of locks) {
     for (const [ecosystem, name, version] of (record.data.items ?? []) as LockRow[]) {
-      const key = `${record.full_name}\n${ecosystem}\n${normalize(ecosystem, name)}`;
+      const key = `${record.full_name}\n${ecosystem}\n${canonicalName(ecosystem, name)}`;
       byPackage.set(key, [...(byPackage.get(key) ?? []), version]);
     }
   }
@@ -56,7 +52,7 @@ function treeImpacts(locks: SignalRecord[]): Map<string, { brings: number; exclu
   const byPackage = new Map<string, { brings: number; exclusive: number }>();
   for (const record of locks) {
     for (const [ecosystem, name, brings, exclusive] of ((record.data.graph as { impact?: ImpactRow[] } | null)?.impact ?? [])) {
-      byPackage.set(`${record.full_name}\n${ecosystem}\n${normalize(ecosystem, name)}`, { brings, exclusive });
+      byPackage.set(`${record.full_name}\n${ecosystem}\n${canonicalName(ecosystem, name)}`, { brings, exclusive });
     }
   }
   return byPackage;
@@ -99,9 +95,9 @@ async function gatherInventory(ctx: AppContext, now: Date, only?: string[]) {
   for (const record of synced) {
     for (const item of (record.data.items ?? []) as Record<string, any>[]) {
       // One package however each repo spells it: `typing_extensions` is `typing-extensions`.
-      const key = `${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`;
+      const key = `${item.ecosystem}\n${canonicalName(item.ecosystem, item.name)}`;
       const entry = packages.get(key) ?? {
-        ecosystem: item.ecosystem, name: item.ecosystem === 'pypi' ? normalize('pypi', item.name) : item.name,
+        ecosystem: item.ecosystem, name: item.ecosystem === 'pypi' ? canonicalName('pypi', item.name) : item.name,
         spellings: new Set<string>(), usages: [] as Usage[],
       };
       entry.spellings.add(item.name);
@@ -110,7 +106,7 @@ async function gatherInventory(ctx: AppContext, now: Date, only?: string[]) {
         behind: newest ? majorsBehind(item.major ?? null, newest.latest) : null,
         repo: record.full_name, version: item.version, major: item.major ?? null,
         scope: item.scope, manifest: item.manifest,
-        resolved: resolved.get(`${record.full_name}\n${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`) ?? [],
+        resolved: resolved.get(`${record.full_name}\n${item.ecosystem}\n${canonicalName(item.ecosystem, item.name)}`) ?? [],
         imports: withKind(importsOf.get(record.full_name)?.(item.ecosystem, item.name) ?? null),
         tree: impacts.get(`${record.full_name}\n${key}`) ?? null,
       });
@@ -148,7 +144,7 @@ async function gatherInventory(ctx: AppContext, now: Date, only?: string[]) {
           /** What removing it everywhere would take off the trees of the repos whose lockfiles record one (`repos`). Null when none does. */
           tree: totalTree(pkg.usages),
           /** What the public registry serves by default. Null when it was not asked, or does not know the package. */
-          latest: latest.get(`${pkg.ecosystem}\n${normalize(pkg.ecosystem, pkg.name)}`) ?? null,
+          latest: latest.get(`${pkg.ecosystem}\n${canonicalName(pkg.ecosystem, pkg.name)}`) ?? null,
           usages: pkg.usages,
         };
       })
@@ -193,7 +189,7 @@ function latestVersions(records: SignalRecord[]): Map<string, Latest> {
   const oldestFirst = [...records].sort((a, b) => String(a.checked_at).localeCompare(String(b.checked_at)));
   for (const record of oldestFirst) {
     for (const item of (record.data.items ?? []) as Record<string, any>[]) {
-      byPackage.set(`${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`, {
+      byPackage.set(`${item.ecosystem}\n${canonicalName(item.ecosystem, item.name)}`, {
         latest: item.latest, major: majorOf(item.latest), published_at: item.published_at ?? null, deprecated: item.deprecated ?? null,
       });
     }
@@ -423,7 +419,7 @@ export async function locatePackage(ctx: AppContext, query: string, only?: strin
   const direct = new Set<string>();
   for (const record of declared) {
     for (const item of (record.data.items ?? []) as Record<string, any>[]) {
-      direct.add(`${record.full_name}\n${item.ecosystem}\n${normalize(item.ecosystem, item.name)}`);
+      direct.add(`${record.full_name}\n${item.ecosystem}\n${canonicalName(item.ecosystem, item.name)}`);
     }
   }
 
@@ -436,7 +432,7 @@ export async function locatePackage(ctx: AppContext, query: string, only?: strin
         const key = `${record.full_name}\n${ecosystem}\n${name}`;
         const location = found.get(key) ?? {
           repo: record.full_name, ecosystem, name, versions: [],
-          direct: direct.has(`${record.full_name}\n${ecosystem}\n${normalize(ecosystem, name)}`),
+          direct: direct.has(`${record.full_name}\n${ecosystem}\n${canonicalName(ecosystem, name)}`),
         };
         location.versions.push(version);
         found.set(key, location);

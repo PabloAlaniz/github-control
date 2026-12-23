@@ -54,6 +54,13 @@ describe('dependencies with lockfiles', () => {
     expect(body.locked).toEqual({ repos: 1, packages: 4 });
   });
 
+  it('takes a Composer package for one however its name is written', async () => {
+    await storage.signals.upsertSignal('acme/web', 'dependencies', { items: [dep('composer', 'Acme/Http', '^7.0')], runtimes: [] });
+    await storage.signals.upsertSignal('acme/web', 'lockfile', { total: 1, items: [['composer', 'acme/http', '7.9.2']] });
+    const { body } = await get('/api/dependencies');
+    expect(body.packages.find((pkg: any) => pkg.ecosystem === 'composer').usages[0]).toMatchObject({ resolved: ['7.9.2'], imports: null });
+  });
+
   describe('limited to a list of repos', () => {
     it('builds the inventory from those repos only, so shared and divergent packages are theirs', async () => {
       const all = (await post('/api/dependencies', {})).body;

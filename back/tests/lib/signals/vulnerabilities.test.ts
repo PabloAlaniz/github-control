@@ -53,6 +53,8 @@ describe('describeFinding', () => {
     expect(describeFinding(yaml, { ecosystem: 'pypi', name: 'PyYAML', version: '5.1' })).toMatchObject({ fixed: '5.4', summary: 'First line' });
     const json = advisory({ affected: [{ package: { name: 'Newtonsoft.Json', ecosystem: 'NuGet' }, ranges: [{ type: 'ECOSYSTEM', events: [{ fixed: '13.0.1' }] }] }] });
     expect(describeFinding(json, { ecosystem: 'nuget', name: 'newtonsoft.json', version: '12.0.3' }).fixed).toBe('13.0.1');
+    const php = advisory({ affected: [{ package: { name: 'Acme/Http', ecosystem: 'Packagist' }, ranges: [{ type: 'ECOSYSTEM', events: [{ fixed: '7.4.5' }] }] }] });
+    expect(describeFinding(php, { ecosystem: 'composer', name: 'acme/http', version: '7.4.0' }).fixed).toBe('7.4.5');
     expect(describeFinding(json, { ecosystem: 'maven', name: 'Newtonsoft.Json', version: '12.0.3' }).fixed).toBeNull();
   });
 });
