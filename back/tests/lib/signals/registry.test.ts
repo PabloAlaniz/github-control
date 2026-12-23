@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  clearRegistryCache, collectRegistry, lookupCandidates, summarizeNpm, summarizePypi,
+  clearRegistryCache, collectRegistry, lookupCandidates, notFromPackagist, summarizeNpm, summarizePackagist, summarizePypi,
 } from '@back/lib/signals/registry';
 
 const dep = (ecosystem: string, name: string, version = '^1.0.0'): any => ({ ecosystem, name, version, major: '1', scope: 'prod', manifest: 'package.json' });
@@ -28,6 +28,30 @@ describe('reading a registry answer', () => {
       .toBe('Marked inactive by its maintainers');
     expect(summarizePypi({ info: {} })).toBeNull();
   });
+
+  it('takes the newest stable version, its date and whether it is abandoned from Packagist', () => {
+    const doc = (...versions: object[]) => ({ minified: 'composer/2.0', packages: { 'acme/mailer': versions } });
+    expect(summarizePackagist(doc(
+      { version: 'v3.0.0-RC1', version_normalized: '3.0.0.0-RC1', time: '2026-06-01T00:00:00+00:00' },
+      { version: '3.0.0-beta2', version_normalized: '3.0.0.0-beta2', time: '2026-05-01T00:00:00+00:00' },
+      { version: 'v2.10.0', version_normalized: '2.10.0.0', time: '2026-04-01T00:00:00+00:00' },
+      { version: 'v2.9.0', version_normalized: '2.9.0.0', time: '2026-04-20T00:00:00+00:00' },
+    ))).toEqual({ latest: '2.10.0', published_at: '2026-04-01T00:00:00+00:00', deprecated: null });
+
+    // A patch release is stable. The notice is written once, on the first version of the list.
+    expect(summarizePackagist(doc(
+      { version: '2.0.0-beta1', version_normalized: '2.0.0.0-beta1', abandoned: 'acme/post' },
+      { version: '1.0.0-p1', version_normalized: '1.0.0.0-patch1' },
+    ))).toEqual({ latest: '1.0.0-p1', published_at: null, deprecated: 'Abandoned by its maintainers, who suggest acme/post' });
+    expect(summarizePackagist(doc({ version: '1.0.0', version_normalized: '1.0.0.0', abandoned: true }))!.deprecated).toBe('Abandoned by its maintainers');
+    expect(summarizePackagist(doc({ version: '1.0.0', version_normalized: '1.0.0.0', abandoned: false }))!.deprecated).toBeNull();
+
+    // Nothing stable yet: the newest there is.
+    expect(summarizePackagist(doc({ version: '0.1.0-alpha2', version_normalized: '0.1.0.0-alpha2' }))!.latest).toBe('0.1.0-alpha2');
+    expect(summarizePackagist(doc())).toBeNull();
+    expect(summarizePackagist({})).toBeNull();
+    expect(summarizePackagist(null)).toBeNull();
+  });
 });
 
 describe('choosing what to ask about', () => {
@@ -41,6 +65,41 @@ describe('choosing what to ask about', () => {
 
     expect(wanted.map((d) => `${d.ecosystem}:${d.name}`)).toEqual(['npm:react', 'pypi:pyyaml']);
     expect(skipped).toBe(2);
+  });
+
+  it('asks about Composer packages by their vendor/name, whatever branch or range they are declared at', () => {
+    const { wanted, skipped } = lookupCandidates([
+      dep('composer', 'laravel/framework', '^10.0'), dep('composer', 'Laravel/Framework', '^11.0'),
+      dep('composer', 'vendor/fork', 'dev-feature/new-api'), dep('composer', 'acme/internal-auth'),
+    ], ['acme/*']);
+
+    expect(wanted.map((d) => `${d.ecosystem}:${d.name}`)).toEqual(['composer:laravel/framework', 'composer:vendor/fork']);
+    expect(skipped).toBe(1);
+    // Composer names ignore case, and so do the patterns that keep them private.
+    expect(lookupCandidates([dep('composer', 'acme/internal-auth')], ['Acme/*'])).toEqual({ wanted: [], skipped: 1 });
+  });
+
+  it('tells the Composer packages that come from a repository of the project', () => {
+    const lock = JSON.stringify({
+      packages: [
+        { name: 'laravel/framework', version: 'v10.1.0', 'notification-url': 'https://packagist.org/downloads/' },
+        { name: 'Acme/Auth', version: '1.0.0' },
+        { name: 'acme/billing', version: '1.0.0', 'notification-url': 'https://repo.acme.test/downloads/' },
+      ],
+      'packages-dev': [{ name: 'phpunit/phpunit', version: '10.0.0', 'notification-url': 'https://packagist.org/downloads/' }],
+    });
+    const names = ['laravel/framework', 'phpunit/phpunit', 'acme/auth', 'acme/billing', 'acme/unlocked'];
+    const left = (manifest: object, lockfile: string | null) => names.filter(notFromPackagist(JSON.stringify(manifest), lockfile));
+    const own = { repositories: [{ type: 'vcs', url: 'https://example.com/auth.git' }] };
+
+    // Without repositories of its own, Composer only takes packages from Packagist.
+    expect(left({}, null)).toEqual([]);
+    expect(left({ repositories: [] }, null)).toEqual([]);
+    expect(left(own, lock)).toEqual(['acme/auth', 'acme/billing', 'acme/unlocked']);
+    expect(left({ repositories: { auth: { type: 'path', url: '../auth' } } }, lock)).toEqual(['acme/auth', 'acme/billing', 'acme/unlocked']);
+    // The lockfile is what says where each came from: without one that can be read, none is asked about.
+    expect(left(own, null)).toEqual(names);
+    expect(left(own, '{')).toEqual(names);
   });
 });
 
@@ -108,6 +167,27 @@ describe('collectRegistry', () => {
     clearRegistryCache();
     fetcher.mockImplementation(async () => new Response('boom', { status: 500 }));
     await expect(collectRegistry(ctx())).rejects.toThrow('could not be reached');
+  });
+
+  it('asks Packagist about Composer packages, but not about the ones of a repository of the project', async () => {
+    fetcher.mockImplementation(async (input: string) => (String(input).endsWith('/laravel/framework.json')
+      ? json({ packages: { 'laravel/framework': [{ version: 'v13.2.0', version_normalized: '13.2.0.0', time: '2026-06-01T00:00:00+00:00' }] } })
+      : new Response('not found', { status: 404 })));
+    const files: Record<string, string> = {
+      'api/composer.json': JSON.stringify({
+        repositories: [{ type: 'vcs', url: 'https://example.com/auth.git' }],
+        require: { php: '^8.2', 'ext-json': '*', 'laravel/framework': '^10.0', 'internal/auth': '^1.0' },
+      }),
+      'api/composer.lock': JSON.stringify({ packages: [
+        { name: 'laravel/framework', version: 'v10.1.0', 'notification-url': 'https://packagist.org/downloads/' },
+        { name: 'internal/auth', version: '1.0.0' },
+      ] }),
+    };
+    const data: any = await collectRegistry(ctx({ tree: async () => Object.keys(files), readFile: async (path: string) => files[path] ?? null }));
+
+    expect(data).toMatchObject({ checked: 1, found: 1, unknown: 0 });
+    expect(data.items).toEqual([{ ecosystem: 'composer', name: 'laravel/framework', latest: '13.2.0', published_at: '2026-06-01T00:00:00+00:00', deprecated: null }]);
+    expect(fetcher.mock.calls.map((call) => String(call[0]))).toEqual(['https://repo.packagist.org/p2/laravel/framework.json']);
   });
 
   it('stores an empty answer for a repo that declares nothing', async () => {

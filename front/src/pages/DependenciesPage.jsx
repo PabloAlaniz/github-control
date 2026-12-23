@@ -838,7 +838,7 @@ export function DependenciesPage() {
                                     <th className="px-4 py-2 text-right font-semibold" title="Distinct versions pinned in lockfiles">Pinned versions</th>
                                     <th className="px-4 py-2 text-right font-semibold" title="Source files that import it, tests aside, in the repos whose files were read (JavaScript, TypeScript and Python). Tooling is not expected to be imported.">Imported in</th>
                                     {hasTree && <th className="px-4 py-2 text-right font-semibold" title="Packages that would leave the lockfiles if it were removed: itself and everything only it brings, added up over the repos. Open a package to simulate it repo by repo.">Would remove</th>}
-                                    <th className="px-4 py-2 text-left font-semibold" title="What npm or PyPI serves by default, as of the last sync">Latest</th>
+                                    <th className="px-4 py-2 text-left font-semibold" title="What npm, PyPI or Packagist serves by default, as of the last sync">Latest</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
@@ -855,7 +855,7 @@ export function DependenciesPage() {
                             <p className="border-t border-gray-100 px-4 py-2 text-xs text-gray-500">
                                 {data.latest_versions.enabled
                                     ? 'Latest versions are turned on in the policy. They appear after the next sync.'
-                                    : <>Latest versions are off. Add <code className="rounded bg-gray-100 px-1 font-mono text-xs">signals: {'{'} latest_versions: true {'}'}</code> to the policy to look them up: the names of npm and PyPI packages are sent to their registries, never the name of a repo.</>}
+                                    : <>Latest versions are off. Add <code className="rounded bg-gray-100 px-1 font-mono text-xs">signals: {'{'} latest_versions: true {'}'}</code> to the policy to look them up: the names of npm, PyPI and Composer packages are sent to their registries, never the name of a repo.</>}
                             </p>
                         )}
                     </Card>

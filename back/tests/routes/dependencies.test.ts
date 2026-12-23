@@ -328,7 +328,8 @@ describe('dependencies', () => {
       env.POLICY = 'signals: { latest_versions: true }';
       const pypi = (name: string, version: string, major: string) => ({ ...item(name, version, major), ecosystem: 'pypi', manifest: 'pyproject.toml' });
       await storage.signals.upsertSignal('acme/a', 'dependencies', {
-        items: [item('react', '^17.0.2', '17'), item('vite', 'latest', null), pypi('Fast_API', '>=0.110', '0.110'), item('unlisted', '^1.0.0', '1')],
+        items: [item('react', '^17.0.2', '17'), item('vite', 'latest', null), pypi('Fast_API', '>=0.110', '0.110'), item('unlisted', '^1.0.0', '1'),
+          { ...item('laravel/framework', '^10.0', '10'), ecosystem: 'composer', manifest: 'composer.json' }],
       });
       await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [item('react', '^19.0.0', '19')] });
       await storage.signals.upsertSignal('acme/a', 'registry', {
@@ -337,6 +338,7 @@ describe('dependencies', () => {
           { ecosystem: 'npm', name: 'react', latest: '19.1.0', published_at: '2026-06-01T00:00:00.000Z', deprecated: null },
           { ecosystem: 'npm', name: 'vite', latest: '8.0.1', published_at: null, deprecated: 'moved' },
           { ecosystem: 'pypi', name: 'fast-api', latest: '0.115.2', published_at: null, deprecated: null },
+          { ecosystem: 'composer', name: 'laravel/framework', latest: '13.2.0', published_at: null, deprecated: null },
         ],
       });
 
@@ -349,6 +351,7 @@ describe('dependencies', () => {
       expect(byName.react.usages.map((u: any) => [u.repo, u.behind])).toEqual([['acme/a', 2], ['acme/b', 0]]);
       expect(byName.vite).toMatchObject({ latest: { latest: '8.0.1', deprecated: 'moved' }, usages: [expect.objectContaining({ behind: null })] });
       expect(byName['fast-api']).toMatchObject({ latest: { major: '0.115' }, usages: [expect.objectContaining({ behind: 1 })] });
+      expect(byName['laravel/framework']).toMatchObject({ latest: { major: '13' }, usages: [expect.objectContaining({ behind: 3 })] });
       expect(byName.unlisted).toMatchObject({ latest: null, usages: [expect.objectContaining({ behind: null })] });
     });
 
