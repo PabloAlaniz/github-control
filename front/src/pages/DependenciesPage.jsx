@@ -367,7 +367,7 @@ const repos = (count) => `${count} repo${count === 1 ? '' : 's'}`;
 const importKind = (imports) => imports.kind ?? (imports.files > 0 ? 'code' : imports.test_files > 0 ? 'tests' : 'none');
 
 const NOT_IMPORTED = {
-    tool: 'No imports found, as expected of a command, a plugin, types, a driver or a development-only dependency',
+    tool: 'No imports found, as expected of a command, a plugin, types, a driver, a package another one loads or a development-only dependency',
     none: 'Declared, and imported nowhere in the files read: it may be a leftover, or loaded in a way imports do not show',
 };
 
@@ -635,7 +635,7 @@ function PackageRow({ pkg, open, onToggle, showTree }) {
                 <td className="px-4 py-2 text-right tabular-nums text-gray-700">
                     {pkg.imports
                         ? <ImportsCell imports={pkg.imports} />
-                        : <span className="text-gray-400" title="Source files not read yet, or imports are not read for this ecosystem">-</span>}
+                        : <span className="text-gray-400" title="Source files not read yet, imports are not read for this ecosystem, or what the package is imported as is not known">-</span>}
                 </td>
                 {showTree && (
                     <td className="px-4 py-2 text-right tabular-nums text-gray-700">
@@ -836,7 +836,7 @@ export function DependenciesPage() {
                                     <th className="px-4 py-2 text-right font-semibold">Repos</th>
                                     <th className="px-4 py-2 text-left font-semibold">Major versions</th>
                                     <th className="px-4 py-2 text-right font-semibold" title="Distinct versions pinned in lockfiles">Pinned versions</th>
-                                    <th className="px-4 py-2 text-right font-semibold" title="Source files that import it, tests aside, in the repos whose files were read (JavaScript, TypeScript and Python). Tooling is not expected to be imported.">Imported in</th>
+                                    <th className="px-4 py-2 text-right font-semibold" title="Source files that import it, tests aside, in the repos whose files were read (JavaScript, TypeScript, Python and PHP). Tooling is not expected to be imported.">Imported in</th>
                                     {hasTree && <th className="px-4 py-2 text-right font-semibold" title="Packages that would leave the lockfiles if it were removed: itself and everything only it brings, added up over the repos. Open a package to simulate it repo by repo.">Would remove</th>}
                                     <th className="px-4 py-2 text-left font-semibold" title="What npm, PyPI or Packagist serves by default, as of the last sync">Latest</th>
                                 </tr>

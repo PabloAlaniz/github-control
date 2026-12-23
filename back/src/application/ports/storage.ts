@@ -266,10 +266,10 @@ export interface BlobLineCount {
   blanks: number;
 }
 
-/** The modules one file content (a git blob) imports, read as JavaScript or as Python. */
+/** The modules one file content (a git blob) imports, read as JavaScript, as Python or as PHP. */
 export interface BlobImports {
   sha: string;
-  /** 'js' or 'py': how the imports were read. */
+  /** 'js', 'py' or 'php': how the imports were read. */
   reader: string;
   /** `[module, import statements]`, one per module. */
   modules: [string, number][];

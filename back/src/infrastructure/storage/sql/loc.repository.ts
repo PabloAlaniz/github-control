@@ -71,12 +71,14 @@ export async function putBlobImports(db: SqlClient, imports: BlobImports[]): Pro
   }
 }
 
+/** Also the repos whose imports were read before PHP was, which did not say what they were read with. */
 export async function listPending(db: SqlClient): Promise<LocPendingRepo[]> {
   const rows = await db.query<any>(`
     SELECT full_name, default_branch, repo_size_kb, loc_tree_sha FROM repos
     WHERE (is_deleted = false OR is_deleted IS NULL)
       AND (loc_tree_sha IS NULL OR (tree_sha IS NOT NULL AND tree_sha <> loc_tree_sha)
-        OR NOT EXISTS (SELECT 1 FROM repo_signals s WHERE s.full_name = repos.full_name AND s.kind = 'usage'))
+        OR NOT EXISTS (SELECT 1 FROM repo_signals s WHERE s.full_name = repos.full_name AND s.kind = 'usage'
+          AND CAST(s.data AS TEXT) LIKE '%"readers"%'))
     ORDER BY full_name
   `);
   return rows.map((r) => ({

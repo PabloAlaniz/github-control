@@ -28,6 +28,7 @@ import { dedupeRuntimes } from '../src/lib/signals/runtimes';
 import { findRuntimeFiles, parseRuntimeFile } from '../src/lib/signals/runtime-files';
 import { summarizeAlerts, type SecurityAlert } from '../src/lib/signals/security';
 import { analyzeStandards } from '../src/lib/signals/standards';
+import { IMPORT_READERS } from '../src/lib/usage/imports';
 import { isToolPackage, pypiModules, type UsageRow } from '../src/lib/usage/resolve';
 
 const FILE = fileURLToPath(new URL('../../docs/demo/demo-data.json', import.meta.url).href);
@@ -233,7 +234,7 @@ function usage(repo: Row) {
     items.push([item.ecosystem, module, files, files + Math.floor(rand() * files), Math.floor(rand() * 6)]);
   }
   items.sort((a, b) => b[2] + b[4] - (a[2] + a[4]) || (a[1] < b[1] ? -1 : 1));
-  return { tree_sha: `demo-${repo.name}`, files_read: 40 + Math.floor(rand() * 400), total: items.length, items };
+  return { tree_sha: `demo-${repo.name}`, files_read: 40 + Math.floor(rand() * 400), readers: IMPORT_READERS, total: items.length, items };
 }
 
 function lockfile(repo: Row, tidy: number) {

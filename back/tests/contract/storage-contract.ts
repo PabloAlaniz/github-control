@@ -685,8 +685,11 @@ export function describeStorageContract(name: string, harness: StorageHarness) {
 
         // Counted before imports were read: pending until the `usage` signal is there.
         expect(json(await s.loc.listPending()).map((r: any) => r.full_name)).toEqual(['acme/a', 'acme/b', 'acme/gone']);
-        await s.signals.upsertSignal('acme/a', 'usage', { items: [] });
-        await s.signals.upsertSignal('acme/b', 'usage', { items: [] });
+        await s.signals.upsertSignal('acme/a', 'usage', { readers: ['js', 'py', 'php'], items: [] });
+        // Read before PHP was: pending again.
+        await s.signals.upsertSignal('acme/b', 'usage', { items: [['npm', 'php', 1, 1, 0]] });
+        expect(json(await s.loc.listPending()).map((r: any) => r.full_name)).toEqual(['acme/b', 'acme/gone']);
+        await s.signals.upsertSignal('acme/b', 'usage', { readers: ['js', 'py', 'php'], items: [] });
         expect(json(await s.loc.listPending()).map((r: any) => r.full_name)).toEqual(['acme/gone']);
 
         const repo = json(await s.repos.getRepo('acme/a'));

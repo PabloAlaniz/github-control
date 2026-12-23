@@ -12,7 +12,7 @@
  * the work survives restarts, and a pass that runs out of budget leaves its
  * progress in the cache for the next one.
  *
- * The same pass reads what each JavaScript, TypeScript and Python file
+ * The same pass reads what each JavaScript, TypeScript, Python and PHP file
  * imports, cached by blob id too, and stores the repo's total as its `usage`
  * signal: how many files import each module.
  */
@@ -24,7 +24,7 @@ import {
   EmptyRepoError, fetchBlob, fetchTree, streamTarball, type TreeFile,
 } from '../lib/loc/github-source';
 import { breakdownOf, LOC_METHOD, tallyFiles, type CountedFile, type LocTally } from '../lib/loc/tally';
-import { extractImports, importReaderOf, isTestPath, type ImportReader } from '../lib/usage/imports';
+import { extractImports, IMPORT_READERS, importReaderOf, isTestPath, type ImportReader } from '../lib/usage/imports';
 import { MAX_USAGE_ROWS, type UsageRow } from '../lib/usage/resolve';
 
 export interface LocSyncOptions {
@@ -200,19 +200,24 @@ function readImports(sha: string, reader: ImportReader, bytes: Uint8Array, impor
 /**
  * A Python file's modules with the packages above them: importing `a.b` and
  * `a.c` is importing `a` once, in two statements. So a package is counted
- * once per file whichever of its modules the file imports.
+ * once per file whichever of its modules the file imports. The same goes for
+ * a PHP namespace.
  */
-function withParents(modules: [string, number][]): [string, number][] {
+function withParents(modules: [string, number][], separator: string): [string, number][] {
   const sites = new Map<string, number>();
   for (const [module, count] of modules) {
-    const parts = module.split('.');
+    const parts = module.split(separator);
     for (let depth = 1; depth <= parts.length; depth++) {
-      const name = parts.slice(0, depth).join('.');
+      const name = parts.slice(0, depth).join(separator);
       sites.set(name, (sites.get(name) ?? 0) + count);
     }
   }
   return [...sites.entries()];
 }
+
+const ECOSYSTEM_OF: Record<ImportReader, string> = { js: 'npm', py: 'pypi', php: 'composer' };
+/** What separates the levels of a module's name; an npm package has none. */
+const SEPARATOR: Partial<Record<ImportReader, string>> = { py: '.', php: '\\' };
 
 /** A repo's imports added up per module: the `usage` signal. Pure. */
 export function usageOf(files: RepoFile[], imports: Map<string, BlobImports>, treeSha: string) {
@@ -223,9 +228,10 @@ export function usageOf(files: RepoFile[], imports: Map<string, BlobImports>, tr
     const found = imports.get(key(file.sha, file.reader));
     if (!found) continue;
     read++;
-    const ecosystem = file.reader === 'js' ? 'npm' : 'pypi';
+    const ecosystem = ECOSYSTEM_OF[file.reader];
+    const separator = SEPARATOR[file.reader];
     const test = isTestPath(file.path);
-    for (const [module, sites] of file.reader === 'py' ? withParents(found.modules) : found.modules) {
+    for (const [module, sites] of separator ? withParents(found.modules, separator) : found.modules) {
       const id = `${ecosystem}\n${module}`;
       const row = byModule.get(id) ?? [ecosystem, module, 0, 0, 0];
       if (test) row[4]++;
@@ -236,7 +242,7 @@ export function usageOf(files: RepoFile[], imports: Map<string, BlobImports>, tr
   const items = [...byModule.values()]
     .sort((a, b) => b[2] + b[4] - (a[2] + a[4]) || (a[1] < b[1] ? -1 : 1))
     .slice(0, MAX_USAGE_ROWS);
-  return { tree_sha: treeSha, files_read: read, total: items.length, truncated: byModule.size > MAX_USAGE_ROWS, items };
+  return { tree_sha: treeSha, files_read: read, readers: IMPORT_READERS, total: items.length, truncated: byModule.size > MAX_USAGE_ROWS, items };
 }
 
 function toLineTotals(tally: LocTally) {

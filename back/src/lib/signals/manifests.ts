@@ -12,6 +12,10 @@ export interface Dependency {
   major: string | null;
   scope: 'prod' | 'dev';
   manifest: string;
+  /** The namespaces it is used by, lowercase, when its lockfile says (Composer). */
+  modules?: string[];
+  /** It may be used without the code naming it: a plugin, or a package another one loads. Only when its lockfile says (Composer). */
+  implicit?: boolean;
 }
 
 export interface RuntimeDecl {
