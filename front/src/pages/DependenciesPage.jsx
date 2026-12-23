@@ -135,7 +135,7 @@ function RuntimeTable({ runtimes }) {
         <Card className="overflow-hidden">
             <div className="px-4 py-3 border-b border-gray-100">
                 <h3 className="text-sm font-semibold text-gray-900">Runtimes</h3>
-                <Text variant="muted" className="text-xs">What each repo runs where it says so (a version file, a Dockerfile, its workflows); otherwise what package.json engines, pyproject.toml or go.mod allow</Text>
+                <Text variant="muted" className="text-xs">What each repo runs where it says so (a version file, a Dockerfile, its workflows); otherwise what package.json engines, pyproject.toml, composer.json or go.mod allow</Text>
             </div>
             <table className="w-full text-sm" aria-label="Runtimes">
                 <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
@@ -367,7 +367,7 @@ const repos = (count) => `${count} repo${count === 1 ? '' : 's'}`;
 const importKind = (imports) => imports.kind ?? (imports.files > 0 ? 'code' : imports.test_files > 0 ? 'tests' : 'none');
 
 const NOT_IMPORTED = {
-    tool: 'No imports found, as expected of a command, a plugin, types, a driver or a development-only dependency',
+    tool: 'No imports found, as expected of a command, a plugin, types, a driver, a package another one loads or a development-only dependency',
     none: 'Declared, and imported nowhere in the files read: it may be a leftover, or loaded in a way imports do not show',
 };
 
@@ -635,7 +635,7 @@ function PackageRow({ pkg, open, onToggle, showTree }) {
                 <td className="px-4 py-2 text-right tabular-nums text-gray-700">
                     {pkg.imports
                         ? <ImportsCell imports={pkg.imports} />
-                        : <span className="text-gray-400" title="Source files not read yet, or imports are not read for this ecosystem">-</span>}
+                        : <span className="text-gray-400" title="Source files not read yet, imports are not read for this ecosystem, or what the package is imported as is not known">-</span>}
                 </td>
                 {showTree && (
                     <td className="px-4 py-2 text-right tabular-nums text-gray-700">
@@ -836,9 +836,9 @@ export function DependenciesPage() {
                                     <th className="px-4 py-2 text-right font-semibold">Repos</th>
                                     <th className="px-4 py-2 text-left font-semibold">Major versions</th>
                                     <th className="px-4 py-2 text-right font-semibold" title="Distinct versions pinned in lockfiles">Pinned versions</th>
-                                    <th className="px-4 py-2 text-right font-semibold" title="Source files that import it, tests aside, in the repos whose files were read (JavaScript, TypeScript and Python). Tooling is not expected to be imported.">Imported in</th>
+                                    <th className="px-4 py-2 text-right font-semibold" title="Source files that import it, tests aside, in the repos whose files were read (JavaScript, TypeScript, Python and PHP). Tooling is not expected to be imported.">Imported in</th>
                                     {hasTree && <th className="px-4 py-2 text-right font-semibold" title="Packages that would leave the lockfiles if it were removed: itself and everything only it brings, added up over the repos. Open a package to simulate it repo by repo.">Would remove</th>}
-                                    <th className="px-4 py-2 text-left font-semibold" title="What npm or PyPI serves by default, as of the last sync">Latest</th>
+                                    <th className="px-4 py-2 text-left font-semibold" title="What npm, PyPI or Packagist serves by default, as of the last sync">Latest</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
@@ -855,7 +855,7 @@ export function DependenciesPage() {
                             <p className="border-t border-gray-100 px-4 py-2 text-xs text-gray-500">
                                 {data.latest_versions.enabled
                                     ? 'Latest versions are turned on in the policy. They appear after the next sync.'
-                                    : <>Latest versions are off. Add <code className="rounded bg-gray-100 px-1 font-mono text-xs">signals: {'{'} latest_versions: true {'}'}</code> to the policy to look them up: the names of npm and PyPI packages are sent to their registries, never the name of a repo.</>}
+                                    : <>Latest versions are off. Add <code className="rounded bg-gray-100 px-1 font-mono text-xs">signals: {'{'} latest_versions: true {'}'}</code> to the policy to look them up: the names of npm, PyPI and Composer packages are sent to their registries, never the name of a repo.</>}
                             </p>
                         )}
                     </Card>

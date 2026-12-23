@@ -4,7 +4,7 @@
  */
 
 export interface Dependency {
-  ecosystem: 'npm' | 'pypi' | 'go' | 'cargo' | 'rubygems' | 'maven' | 'nuget';
+  ecosystem: 'npm' | 'pypi' | 'go' | 'cargo' | 'rubygems' | 'maven' | 'nuget' | 'composer';
   name: string;
   /** Version or range exactly as declared ('*' if there is none). */
   version: string;
@@ -12,10 +12,14 @@ export interface Dependency {
   major: string | null;
   scope: 'prod' | 'dev';
   manifest: string;
+  /** The namespaces it is used by, lowercase, when its lockfile says (Composer). */
+  modules?: string[];
+  /** It may be used without the code naming it: a plugin, or a package another one loads. Only when its lockfile says (Composer). */
+  implicit?: boolean;
 }
 
 export interface RuntimeDecl {
-  name: 'node' | 'python' | 'go';
+  name: 'node' | 'python' | 'go' | 'php';
   version: string;
   source: string;
   /**
@@ -38,6 +42,15 @@ export interface ProvidedPackage {
   ecosystem: 'pypi';
   name: string;
   modules: string[];
+}
+
+/**
+ * A package's name as it is compared: Python names ignoring case and
+ * `-`/`_`/`.` (PEP 503), NuGet and Composer ones ignoring case; the rest are exact.
+ */
+export function canonicalName(ecosystem: string, name: string): string {
+  if (ecosystem === 'pypi') return name.toLowerCase().replace(/[-_.]+/g, '-');
+  return ecosystem === 'nuget' || ecosystem === 'composer' ? name.toLowerCase() : name;
 }
 
 /** "^18.2.0" → "18", "~0.4.1" → "0.4", ">=3.9,<4" → "3", "latest" → null. */
@@ -350,6 +363,37 @@ function parseGemfile(text: string, manifest: string): ManifestResult {
   return { dependencies, runtimes: [] };
 }
 
+/** Whether a Composer requirement is a package: `php`, `ext-json` or `composer-runtime-api` are the platform, and have no vendor. */
+export const isComposerPackage = (name: string) => name.includes('/');
+
+/**
+ * composer.json: `require` and `require-dev`. What they ask of the platform is
+ * no dependency, and of it only the PHP version is kept. `config.platform`
+ * tells Composer which PHP the project is deployed on.
+ */
+function parseComposerJson(text: string, manifest: string): ManifestResult {
+  let project: any;
+  try { project = JSON.parse(text); } catch { return { dependencies: [], runtimes: [] }; }
+  const dependencies: Dependency[] = [];
+  for (const [field, scope] of [['require', 'prod'], ['require-dev', 'dev']] as const) {
+    for (const [name, version] of Object.entries(project?.[field] ?? {})) {
+      if (typeof version !== 'string' || !isComposerPackage(name)) continue;
+      const declared = dep('composer', canonicalName('composer', name), version, scope, manifest);
+      // `dev-release-2` is a branch: the digits in its name are no version.
+      dependencies.push(/^\s*dev-/.test(version) ? { ...declared, major: null } : declared);
+    }
+  }
+  const supported = project?.require?.php;
+  const platform = project?.config?.platform?.php;
+  return {
+    dependencies,
+    runtimes: [
+      ...(typeof supported === 'string' ? [{ name: 'php' as const, version: supported, source: manifest }] : []),
+      ...(typeof platform === 'string' ? [{ name: 'php' as const, version: platform, source: manifest, role: 'runs' as const }] : []),
+    ],
+  };
+}
+
 /** XML without its comments. Repeats until none is left, so removing one cannot leave another behind. */
 function stripXmlComments(text: string): string {
   let current = text;
@@ -420,11 +464,13 @@ const PARSERS: Array<[RegExp, Parser]> = [
   [/^go\.mod$/, parseGoMod],
   [/^Cargo\.toml$/, parseCargoToml],
   [/^Gemfile$/, parseGemfile],
+  [/^composer\.json$/, parseComposerJson],
   [/^pom\.xml$/, parsePom],
   [/^build\.gradle(\.kts)?$/, parseGradle],
   [/^([\w.-]+\.(cs|fs|vb)proj|Directory\.Packages\.props)$/, parseMsbuild],
   [/^\.(nvmrc|node-version)$/, parseVersionFile('node')],
   [/^\.python-version$/, parseVersionFile('python')],
+  [/^\.php-version$/, parseVersionFile('php')],
 ];
 
 const EXCLUDED_DIR = /(^|\/)(node_modules|vendor|dist|build|target|\.venv|venv|__pycache__|\.git|fixtures|testdata|examples?)(\/|$)/i;

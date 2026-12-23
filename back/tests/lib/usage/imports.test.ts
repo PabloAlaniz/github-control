@@ -54,21 +54,65 @@ from .models import User
     });
   });
 
+  it('reads the names PHP code uses, by namespace', () => {
+    const text = String.raw`<?php
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\{DB, Http as Client};
+use function GuzzleHttp\json_decode;
+use \Firebase\JWT\JWT, Firebase\JWT\Key;
+use Mockery as m;
+// use Gone\Package\Thing;
+# use Gone\Too;
+
+/**
+ * @return \In\A\Comment
+ */
+#[\Acme\Attributes\Route('/x')]
+class PostController extends Controller
+{
+    use HasFactory, Notifiable;
+    use \Acme\Concerns\Sluggable;
+
+    public function show() {
+        $f = function () use ($a, $b) { return Local\Name::make(); };
+        return new \Symfony\Component\Mailer\Bridge\Google\Transport();
+    }
+}
+`;
+    expect(Object.fromEntries(extractImports(text, 'php'))).toEqual({
+      'illuminate\\http\\request': 1, 'illuminate\\support\\facades\\db': 1, 'illuminate\\support\\facades\\http': 1,
+      'guzzlehttp\\json_decode': 1, 'firebase\\jwt\\jwt': 1, 'firebase\\jwt\\key': 1, mockery: 1,
+      'acme\\attributes\\route': 1, 'acme\\concerns\\sluggable': 1,
+      // Four levels are kept.
+      'symfony\\component\\mailer\\bridge': 1,
+    });
+  });
+
+  it('takes a qualified name as it is in a PHP file without a namespace', () => {
+    const config = String.raw`<?php
+return ['providers' => [Acme\Excel\ServiceProvider::class, \Acme\Log\Handler::class], 'text' => 'a/b'];
+`;
+    expect(Object.fromEntries(extractImports(config, 'php'))).toEqual({ 'acme\\excel\\serviceprovider': 1, 'acme\\log\\handler': 1 });
+  });
+
   it('reads nothing from an empty file', () => {
+    expect(extractImports('', 'php')).toEqual([]);
     expect(extractImports('', 'js')).toEqual([]);
     expect(extractImports('', 'py')).toEqual([]);
   });
 
   it('knows which languages it reads and which paths are tests', () => {
-    expect(['TypeScript', 'JavaScript', 'Vue', 'Python', 'Go', 'JSON'].map(importReaderOf)).toEqual(['js', 'js', 'js', 'py', null, null]);
+    expect(['TypeScript', 'JavaScript', 'Vue', 'Python', 'PHP', 'Go', 'JSON'].map(importReaderOf)).toEqual(['js', 'js', 'js', 'py', 'php', null, null]);
     for (const path of ['tests/a.py', 'src/__tests__/a.ts', 'src/a.test.tsx', 'e2e/login.ts', 'app/test_api.py', 'app/api_test.py', 'conftest.py', 'src/Button.stories.tsx']) {
       expect(isTestPath(path), path).toBe(true);
     }
     // What a Django app, a `testing` package and a test runner's setup file hold are tests too.
-    for (const path of ['app/tests.py', 'test.py', 'src/testing/helpers.py', 'web/fixtures/users.ts', 'src/setupTests.js', 'vitest.setup.ts']) {
+    for (const path of ['app/tests.py', 'test.py', 'src/testing/helpers.py', 'web/fixtures/users.ts', 'src/setupTests.js', 'vitest.setup.ts', 'src/Mail/SenderTest.php']) {
       expect(isTestPath(path), path).toBe(true);
     }
-    for (const path of ['src/a.ts', 'app/contest.py', 'src/latest/a.ts', 'attest.py', 'src/protests.py', 'scripts/smoke.py', 'src/setup.ts']) {
+    for (const path of ['src/a.ts', 'app/contest.py', 'src/latest/a.ts', 'attest.py', 'src/protests.py', 'scripts/smoke.py', 'src/setup.ts', 'app/Latest.php', 'app/Contest.php']) {
       expect(isTestPath(path), path).toBe(false);
     }
   });
@@ -83,6 +127,21 @@ describe('matching imports with declared packages', () => {
     ['pypi', 'pydantic_settings', 1, 1, 0], ['pypi', 'googlesomething', 9, 9, 9],
   ];
   const imports = indexUsage(rows);
+
+  it('matches Composer packages by their namespaces, when they are known and PHP was read', () => {
+    const php: UsageRow[] = [
+      ['composer', 'firebase', 4, 9, 2], ['composer', 'firebase\\jwt', 3, 6, 1], ['composer', 'firebase\\other', 1, 3, 1],
+      ['composer', 'acme\\a\\b\\c', 2, 2, 0],
+    ];
+    const read = indexUsage(php, undefined, false, ['js', 'php']);
+    expect(read('composer', 'firebase/php-jwt', ['firebase\\jwt'])).toEqual({ files: 3, sites: 6, test_files: 1 });
+    expect(read('composer', 'acme/deep', ['acme\\a\\b\\c\\d'])).toEqual({ files: 2, sites: 2, test_files: 0 });
+    expect(read('composer', 'acme/none', ['acme\\none'])).toEqual({ files: 0, sites: 0, test_files: 0 });
+    expect(read('composer', 'acme/unknown')).toBeNull();
+    expect(indexUsage(php, undefined, true, ['php'])('composer', 'acme/none', ['acme\\none'])).toBeNull();
+    // Read before PHP was: nothing can be said, least of all that it is unused.
+    expect(indexUsage([], undefined, false)('composer', 'firebase/php-jwt', ['firebase\\jwt'])).toBeNull();
+  });
 
   it('matches npm packages by name', () => {
     expect(imports('npm', 'react')).toEqual({ files: 40, sites: 55, test_files: 12 });

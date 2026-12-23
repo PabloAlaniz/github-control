@@ -1,11 +1,12 @@
 import type { SignalCollector, SignalContext } from './types';
+import { describeComposer } from './composer';
 import { isRequirementsFile } from './lockfiles';
 import { findManifests, isPinnedRequirements, parseManifest, pythonModulesAt, readRequirements, type Dependency, type ProvidedPackage, type RuntimeDecl } from './manifests';
 import { dedupeRuntimes } from './runtimes';
 import { findRuntimeFiles, parseRuntimeFile } from './runtime-files';
 
 /**
- * Direct dependencies declared in the repo's manifests (npm, PyPI, Go, Cargo)
+ * Direct dependencies declared in the repo's manifests (npm, PyPI, Go, Cargo, Composer…)
  * and runtime versions. `items` holds the full list; the rest is the summary
  * that travels in `/api/repos`. `provides` names the Python packages the repo
  * publishes with the modules they are imported as, so the repos that depend
@@ -47,7 +48,9 @@ export async function readManifests(ctx: SignalContext) {
     // A list of pins next to the lockfile it was written out of (`poetry export`, `uv export`) declares nothing itself.
     if (isRequirementsFile(path) && hasLockfileBeside(tree, path) && isPinnedRequirements(readRequirements(text))) { exported.add(path); continue; }
     const parsed = parseManifest(path, text);
-    items.push(...parsed.dependencies);
+    items.push(.../(^|\/)composer\.json$/.test(path)
+      ? describeComposer(parsed.dependencies, text, await ctx.readFile(path.replace(/json$/, 'lock')))
+      : parsed.dependencies);
     runtimeDecls.push(...parsed.runtimes);
     if (parsed.project) {
       const modules = pythonModulesAt(tree, path, parsed.project.name);

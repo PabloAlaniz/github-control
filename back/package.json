@@ -19,7 +19,7 @@
     "@hono/node-server": "^2.1.11",
     "@neondatabase/serverless": "^1.2.2",
     "@octokit/rest": "^22.0.1",
-    "hono": "^4.13.23",
+    "hono": "^4.13.26",
     "modern-tar": "^0.8.7",
     "nodemailer": "^10.6.1",
     "pg": "^8.23.1",

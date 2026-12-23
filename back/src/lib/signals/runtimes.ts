@@ -17,6 +17,11 @@ const EOL_DATES: Record<string, Record<string, string>> = {
     '3.6': '2021-12-23', '3.7': '2023-06-27', '3.8': '2024-10-07', '3.9': '2025-10-31', '3.10': '2026-10-31',
     '3.11': '2027-10-31', '3.12': '2028-10-31', '3.13': '2029-10-31', '3.14': '2030-10-31', '3.15': '2031-10-31',
   },
+  php: {
+    '5.3': '2014-08-14', '5.4': '2015-09-03', '5.5': '2016-07-21', '5.6': '2018-12-31',
+    '7.0': '2019-01-10', '7.1': '2019-12-01', '7.2': '2020-11-30', '7.3': '2021-12-06', '7.4': '2022-11-28',
+    '8.0': '2023-11-26', '8.1': '2025-12-31', '8.2': '2026-12-31', '8.3': '2027-12-31', '8.4': '2028-12-31', '8.5': '2029-12-31', '8.6': '2030-12-31',
+  },
 };
 
 /** Node's long-term-support lines by codename, as `.nvmrc` may name them: `lts/iron`. */
@@ -118,10 +123,10 @@ const nodeComparator: Comparator = (operator, [major, minor, patch]) => {
   }
 };
 
-/** Python's releases as plain numbers that keep their order across 2 and 3: 2.7 is 207, 3.12 is 312. */
-const PYTHON_MAJOR = 100;
-const LAST_PYTHON_2 = 2 * PYTHON_MAJOR + 7;
-const pythonRelease = (release: number) => `${Math.floor(release / PYTHON_MAJOR)}.${release % PYTHON_MAJOR}`;
+/** Releases named by major and minor as plain numbers that keep their order: Python 2.7 is 207 and 3.12 is 312, PHP 8.1 is 801. */
+const MAJOR = 100;
+const LAST_PYTHON_2 = 2 * MAJOR + 7;
+const majorMinor = (release: number) => `${Math.floor(release / MAJOR)}.${release % MAJOR}`;
 
 /**
  * Python: the release is the minor version, of Python 3 or of Python 2. A
@@ -136,16 +141,44 @@ const pythonComparator: Comparator = (operator, [major, minor, patch]) => {
   if (Number(major) !== 3 && Number(major) !== 2) return null;
   // "<3" is all of Python 2; ">=3", ">=2" and "<=3" say nothing of which release.
   if (!isSet(minor)) return operator === '<' && Number(major) === 3 ? { min: null, max: LAST_PYTHON_2 } : OPEN;
-  const release = Number(major) * PYTHON_MAJOR + Number(minor);
+  const release = Number(major) * MAJOR + Number(minor);
   const within = Number(major) === 2 ? LAST_PYTHON_2 : null;
   switch (operator) {
     case '>=': case '>': return { min: release, max: null };
     case '^': return { min: release, max: within };
     case '<=': return { min: null, max: release };
-    case '<': return { min: null, max: isZero(patch) ? (release === 3 * PYTHON_MAJOR ? LAST_PYTHON_2 : release - 1) : release };
+    case '<': return { min: null, max: isZero(patch) ? (release === 3 * MAJOR ? LAST_PYTHON_2 : release - 1) : release };
     // "~=3.11" is "any 3.x from 3.11 on"; "~=3.11.2" stays within 3.11.
     case '~=': return { min: release, max: isSet(patch) ? release : within };
     default: return { min: release, max: release };
+  }
+};
+
+/** The last minor of the PHP majors that are over. There was no PHP 6, and there is no PHP 9 yet. */
+const LAST_PHP_MINOR: Record<number, number> = { 5: 6, 7: 4 };
+
+/**
+ * PHP: the release is the minor version. A range that spans a major version
+ * ("^7.2", "7.*") stops at the last release of it, and at none when it is the
+ * current one: "^8.1" sets no upper limit until there is a PHP 9.
+ */
+const phpComparator: Comparator = (operator, [major, minor, patch]) => {
+  if (operator === '!=' || !isSet(major)) return null;
+  const lastOf = (version: number) => (LAST_PHP_MINOR[version] === undefined ? null : version * MAJOR + LAST_PHP_MINOR[version]);
+  const release = Number(major) * MAJOR + (isSet(minor) ? Number(minor) : 0);
+  switch (operator) {
+    // ">8.1" leaves out 8.1.0 and allows the rest of 8.1.
+    case '>=': case '>': return { min: release, max: null };
+    case '<=': return { min: null, max: release };
+    case '<':
+      if (!isZero(patch)) return { min: null, max: release };
+      // "<8.0" stops at the last PHP 7, "<7" at the last PHP 5.
+      return { min: null, max: isZero(minor) ? lastOf(Number(major) === 7 ? 5 : Number(major) - 1) : release - 1 };
+    case '^': return { min: release, max: lastOf(Number(major)) };
+    // "~8.1" is any 8.x from 8.1 on; "~8.1.3" stays within 8.1.
+    case '~': return { min: release, max: isSet(patch) ? release : lastOf(Number(major)) };
+    // A bare "8" is whichever 8.x is the newest.
+    default: return { min: release, max: isSet(minor) ? release : lastOf(Number(major)) };
   }
 };
 
@@ -160,15 +193,19 @@ function spanOf(name: RuntimeDecl['name'], version: string): { span: Span; forma
   }
   if (name === 'python') {
     const span = spanOfRange(version.replace(/^\s*(cpython|pypy)-?/i, ''), pythonComparator);
-    return span && { span, format: pythonRelease };
+    return span && { span, format: majorMinor };
+  }
+  if (name === 'php') {
+    const span = spanOfRange(version, phpComparator);
+    return span && { span, format: majorMinor };
   }
   const go = /(\d+)\.(\d+)/.exec(version);
   return go && { span: { min: Number(go[2]), max: null }, format: (release) => `${go[1]}.${release}` };
 }
 
 /**
- * Release version derived from what is declared: node → major, python and
- * go → major.minor. Of a range, the oldest release it allows.
+ * Release version derived from what is declared: node → major, python,
+ * go and php → major.minor. Of a range, the oldest release it allows.
  */
 export function runtimeRelease(name: RuntimeDecl['name'], version: string): string | null {
   return runtimeStatus({ name, version, source: '' }).release;
@@ -268,6 +305,6 @@ export function dedupeRuntimes(decls: RuntimeDecl[]): RuntimeStatus[] {
  */
 export function refreshRuntimes(stored: unknown): (Record<string, any> & RuntimeStatus)[] {
   return (Array.isArray(stored) ? stored : [])
-    .filter((runtime): runtime is Record<string, any> => !!runtime && typeof runtime === 'object' && ['node', 'python', 'go'].includes(runtime.name))
+    .filter((runtime): runtime is Record<string, any> => !!runtime && typeof runtime === 'object' && ['node', 'python', 'go', 'php'].includes(runtime.name))
     .map((runtime) => ({ ...runtime, ...runtimeStatus({ name: runtime.name, version: String(runtime.version ?? ''), source: String(runtime.source ?? '') }, runtime) }));
 }

@@ -47,7 +47,7 @@ export function createLocStore(db: MemoryDb): LocStore {
     },
 
     async listPending() {
-      const withUsage = new Set(db.table('repo_signals').filter((s) => s.kind === 'usage').map((s) => s.full_name));
+      const withUsage = new Set(db.table('repo_signals').filter((s) => s.kind === 'usage' && s.data?.readers).map((s) => s.full_name));
       return db.table('repos')
         .filter((r) => r.is_deleted !== true
           && (r.loc_tree_sha == null || (r.tree_sha != null && r.tree_sha !== r.loc_tree_sha) || !withUsage.has(r.full_name)))

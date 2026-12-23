@@ -214,6 +214,7 @@ describe('loc-sync.service', () => {
       'src/a.ts': "import { z } from 'zod';\nexport const a = z.string();\n",
       'src/a.test.ts': "import { expect } from 'vitest';\nimport { z } from 'zod';\n",
       'api/main.py': 'import yaml\nfrom fastapi import FastAPI\nfrom fastapi.responses import JSONResponse\n',
+      'app/Mail.php': "<?php\nnamespace App;\nuse Acme\\Mail\\Sender;\nuse Acme\\Mail\\Message;\n",
       'docs/example.md': "import nothing from 'markdown';\n",
       'node_modules/x/index.js': "require('ignored');\n",
     };
@@ -229,12 +230,17 @@ describe('loc-sync.service', () => {
 
       expect(await usage()).toEqual({
         tree_sha: 'tree-v1',
-        files_read: 4,
-        total: 6,
+        files_read: 5,
+        readers: ['js', 'py', 'php'],
+        total: 10,
         truncated: false,
         items: [
           ['npm', 'zod', 2, 2, 1],
           // One file, two statements: `fastapi` and `fastapi.responses`.
+          ['composer', 'acme', 1, 2, 0],
+          ['composer', 'acme\\mail', 1, 2, 0],
+          ['composer', 'acme\\mail\\message', 1, 1, 0],
+          ['composer', 'acme\\mail\\sender', 1, 1, 0],
           ['pypi', 'fastapi', 1, 2, 0],
           ['pypi', 'fastapi.responses', 1, 1, 0],
           ['npm', 'hono', 1, 1, 0],
@@ -243,7 +249,7 @@ describe('loc-sync.service', () => {
         ],
       });
       // One read per file serves both the line count and the imports.
-      expect(github.requests).toEqual({ tree: 1, blob: 5, tarball: 0 });
+      expect(github.requests).toEqual({ tree: 1, blob: 6, tarball: 0 });
     });
 
     it('reads the imports from the tarball too', async () => {
@@ -264,10 +270,10 @@ describe('loc-sync.service', () => {
 
       expect(await runLocSync({ config: memory.env, storage: memory.storage } as any)).toEqual({ counted: ['acme/a'], partial: [], failed: [] });
 
-      // The four source files; the Markdown file was already counted and has no imports to read.
-      expect(github.requests).toEqual({ tree: 1, blob: 4, tarball: 0 });
+      // The five source files; the Markdown file was already counted and has no imports to read.
+      expect(github.requests).toEqual({ tree: 1, blob: 5, tarball: 0 });
       const stored = (await memory.storage.signals.getRepoSignals('acme/a')).find((signal) => signal.kind === 'usage');
-      expect(stored!.data.total).toBe(6);
+      expect(stored!.data.total).toBe(10);
       github.reset();
       expect(await runLocSync({ config: memory.env, storage: memory.storage } as any)).toEqual({ counted: [], partial: [], failed: [] });
       expect(github.requests.tree).toBe(0);
@@ -290,7 +296,7 @@ describe('loc-sync.service', () => {
       github.setEmpty(true);
       await runLocSync(ctx);
 
-      expect(await usage()).toEqual({ tree_sha: 'empty', files_read: 0, total: 0, truncated: false, items: [] });
+      expect(await usage()).toEqual({ tree_sha: 'empty', files_read: 0, readers: ['js', 'py', 'php'], total: 0, truncated: false, items: [] });
       expect(await storage.loc.listPending()).toEqual([]);
     });
 

@@ -1,23 +1,26 @@
 import { globToRegExp } from '../../domain/glob';
 import type { SignalCollector } from './types';
-import { findManifests, parseManifest, type Dependency } from './manifests';
+import { canonicalName, findManifests, parseManifest, type Dependency } from './manifests';
 
 const NPM = 'https://registry.npmjs.org';
 const PYPI = 'https://pypi.org/pypi';
+const PACKAGIST = 'https://repo.packagist.org/p2';
 const TIMEOUT_MS = 10_000;
 /** Packages looked up per repo. */
 const MAX_PACKAGES = 400;
 const CONCURRENCY = 8;
 
+type Ecosystem = 'npm' | 'pypi' | 'composer';
+
 /** What a public registry says about a package. */
 export interface RegistryInfo {
-  ecosystem: 'npm' | 'pypi';
+  ecosystem: Ecosystem;
   name: string;
   /** The version the registry serves by default. */
   latest: string;
   /** When the registry last saw a release of it. Null when it does not say. */
   published_at: string | null;
-  /** The maintainers' notice when the latest version is deprecated, yanked or marked inactive. Null otherwise. */
+  /** The maintainers' notice when the latest version is deprecated, yanked, abandoned or marked inactive. Null otherwise. */
   deprecated: string | null;
 }
 
@@ -48,6 +51,26 @@ export function summarizePypi(doc: any): Lookup | null {
   return { latest, published_at: uploads.at(-1) ?? null, deprecated };
 }
 
+/**
+ * What Packagist's package document says. Null when it lists no version. Pure.
+ * It lists the tagged versions, newest first, and writes in each one only what
+ * changed from the one before: a notice for the whole package is on the first.
+ */
+export function summarizePackagist(doc: any): Lookup | null {
+  const [listed] = Object.values<any>(doc?.packages ?? {});
+  const versions: any[] = (Array.isArray(listed) ? listed : []).filter((entry) => typeof entry?.version === 'string' && entry.version);
+  // Composer installs stable versions unless told otherwise.
+  const newest = versions.find((entry) => !/-(dev|alpha|beta|rc)/i.test(entry.version_normalized ?? entry.version)) ?? versions[0];
+  if (!newest) return null;
+  const { abandoned } = versions[0];
+  return {
+    latest: newest.version.replace(/^v(?=\d)/, ''),
+    published_at: typeof newest.time === 'string' ? newest.time : null,
+    deprecated: !abandoned ? null
+      : typeof abandoned === 'string' ? `Abandoned by its maintainers, who suggest ${abandoned}`.slice(0, 300) : 'Abandoned by its maintainers',
+  };
+}
+
 /** Answers already read in this process: the same packages come up in repo after repo. */
 const cache = new Map<string, { at: number; info: Lookup | null }>();
 const CACHE_MS = 6 * 3_600_000;
@@ -73,15 +96,22 @@ async function fetchJson(url: string, accept: string): Promise<any | null> {
 /** A package name as the npm registry takes it in a URL: `@scope/name` → `@scope%2Fname`. */
 const npmPath = (name: string) => (name.startsWith('@') ? `@${encodeURIComponent(name.slice(1))}` : encodeURIComponent(name));
 
+const ASK: Record<Ecosystem, (name: string) => Promise<Lookup | null>> = {
+  // The abbreviated document: versions and tags without each version's full manifest.
+  npm: async (name) => summarizeNpm(await fetchJson(`${NPM}/${npmPath(name)}`, 'application/vnd.npm.install-v1+json')),
+  pypi: async (name) => summarizePypi(await fetchJson(`${PYPI}/${encodeURIComponent(name)}/json`, 'application/json')),
+  composer: async (name) => summarizePackagist(await fetchJson(`${PACKAGIST}/${name.split('/').map(encodeURIComponent).join('/')}.json`, 'application/json')),
+};
+
+type Askable = Dependency & { ecosystem: Ecosystem };
+const isAskable = (dependency: Dependency): dependency is Askable => dependency.ecosystem in ASK;
+
 /** The registry's answer for one package; null when it does not know it. Throws when it cannot be asked. */
-async function lookUp(ecosystem: 'npm' | 'pypi', name: string): Promise<Lookup | null> {
+async function lookUp(ecosystem: Ecosystem, name: string): Promise<Lookup | null> {
   const key = `${ecosystem}\n${name}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.info;
-  const info = ecosystem === 'npm'
-    // The abbreviated document: versions and tags without each version's full manifest.
-    ? summarizeNpm(await fetchJson(`${NPM}/${npmPath(name)}`, 'application/vnd.npm.install-v1+json'))
-    : summarizePypi(await fetchJson(`${PYPI}/${encodeURIComponent(name)}/json`, 'application/json'));
+  const info = await ASK[ecosystem](name);
   if (cache.size >= CACHE_LIMIT) cache.clear();
   cache.set(key, { at: Date.now(), info });
   return info;
@@ -90,30 +120,46 @@ async function lookUp(ecosystem: 'npm' | 'pypi', name: string): Promise<Lookup |
 /** Declared from somewhere that is not a registry: a workspace, a path, a git repo, a URL. */
 const NOT_FROM_REGISTRY = /^(workspace:|file:|link:|portal:|catalog:|git\+|git:|github:|https?:|npm:)|\s@\s|\//;
 
-const pypiName = (name: string) => name.toLowerCase().replace(/[-_.]+/g, '-');
+/**
+ * Which packages of a composer.json may not come from Packagist. Its version
+ * does not tell: a private package is declared like any other, next to a
+ * `repositories` entry it is found in. Once there is one, only what
+ * composer.lock says came from Packagist is taken as public. Pure.
+ */
+export function notFromPackagist(manifest: string, lockfile: string | null): (name: string) => boolean {
+  const parse = (text: string | null) => { try { return JSON.parse(text ?? ''); } catch { return null; } };
+  if (Object.keys(parse(manifest)?.repositories ?? {}).length === 0) return () => false;
+  const lock = parse(lockfile);
+  const isPublic = new Set([lock?.packages, lock?.['packages-dev']]
+    .flatMap((list): any[] => (Array.isArray(list) ? list : []))
+    .filter((entry) => typeof entry?.name === 'string' && /^https:\/\/packagist\.org\//.test(entry['notification-url'] ?? ''))
+    .map((entry) => canonicalName('composer', entry.name)));
+  return (name) => !isPublic.has(canonicalName('composer', name));
+}
 
 /** The packages worth asking a public registry about, once each. Pure. */
-export function lookupCandidates(dependencies: Dependency[], privatePatterns: string[]): { wanted: Dependency[]; skipped: number } {
+export function lookupCandidates(dependencies: Dependency[], privatePatterns: string[]): { wanted: Askable[]; skipped: number } {
   const isPrivate = privatePatterns.map(globToRegExp);
-  const wanted = new Map<string, Dependency>();
+  const wanted = new Map<string, Askable>();
   let skipped = 0;
   for (const dependency of dependencies) {
-    if (dependency.ecosystem !== 'npm' && dependency.ecosystem !== 'pypi') continue;
-    const name = dependency.ecosystem === 'pypi' ? pypiName(dependency.name) : dependency.name;
+    if (!isAskable(dependency)) continue;
+    const name = canonicalName(dependency.ecosystem, dependency.name);
     const key = `${dependency.ecosystem}\n${name}`;
     if (wanted.has(key)) continue;
     if (isPrivate.some((pattern) => pattern.test(dependency.name))) { skipped++; continue; }
-    if (NOT_FROM_REGISTRY.test(dependency.version)) continue;
+    // A Composer version never says where the package comes from, and a branch may have a slash: `dev-feature/x`.
+    if (dependency.ecosystem !== 'composer' && NOT_FROM_REGISTRY.test(dependency.version)) continue;
     wanted.set(key, { ...dependency, name });
   }
   return { wanted: [...wanted.values()], skipped };
 }
 
 /**
- * The latest version of each npm and PyPI package the repo declares, from the
+ * The latest version of each npm, PyPI and Composer package the repo declares, from the
  * public registries. Only asked when the policy turns it on: package names are
- * sent to registry.npmjs.org and pypi.org (never the repo's name, nor the names
- * the policy lists as private).
+ * sent to registry.npmjs.org, pypi.org and repo.packagist.org (never the repo's
+ * name, nor the names the policy lists as private).
  */
 export const collectRegistry: SignalCollector = async (ctx) => {
   if (!ctx.policy.registry) return { enabled: false };
@@ -121,7 +167,11 @@ export const collectRegistry: SignalCollector = async (ctx) => {
   const declared: Dependency[] = [];
   for (const path of findManifests(await ctx.tree())) {
     const text = await ctx.readFile(path);
-    if (text !== null) declared.push(...parseManifest(path, text).dependencies);
+    if (text === null) continue;
+    const { dependencies } = parseManifest(path, text);
+    if (!/(^|\/)composer\.json$/.test(path)) { declared.push(...dependencies); continue; }
+    const isElsewhere = notFromPackagist(text, await ctx.readFile(path.replace(/json$/, 'lock')));
+    declared.push(...dependencies.filter((dependency) => !isElsewhere(dependency.name)));
   }
   const { wanted, skipped } = lookupCandidates(declared, ctx.policy.privatePackages ?? []);
   const asked = wanted.slice(0, MAX_PACKAGES);
@@ -131,11 +181,11 @@ export const collectRegistry: SignalCollector = async (ctx) => {
   let failed = 0;
   for (let start = 0; start < asked.length; start += CONCURRENCY) {
     const batch = asked.slice(start, start + CONCURRENCY);
-    const answers = await Promise.allSettled(batch.map((dep) => lookUp(dep.ecosystem as 'npm' | 'pypi', dep.name)));
+    const answers = await Promise.allSettled(batch.map((dep) => lookUp(dep.ecosystem, dep.name)));
     answers.forEach((answer, index) => {
       if (answer.status === 'rejected') failed++;
       else if (answer.value === null) unknown++;
-      else items.push({ ecosystem: batch[index].ecosystem as 'npm' | 'pypi', name: batch[index].name, ...answer.value });
+      else items.push({ ecosystem: batch[index].ecosystem, name: batch[index].name, ...answer.value });
     });
   }
   // Nothing answered: better an error than a signal that says every package is unknown.

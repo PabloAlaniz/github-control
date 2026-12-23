@@ -40,6 +40,25 @@ FROM build AS final
 `)).toEqual(['node 22.3.0', 'python 3.12', 'go 1.23', 'node 20', 'node 24', 'python 3.11.4', 'node 18']);
   });
 
+  it('reads the PHP an image, a workflow or .tool-versions chooses', () => {
+    expect(read('Dockerfile', [
+      'FROM composer:2 AS vendor', 'FROM php:8.3-fpm-alpine', 'FROM php:8.2.10-cli', 'FROM cimg/php:8.1.4', 'FROM bitnami/php-fpm:8.0', 'FROM serversideup/php:7.4-fpm-nginx',
+      'FROM dunglas/frankenphp:1.2-php8.4-bookworm', 'FROM dunglas/frankenphp:php8.5', 'FROM dunglas/frankenphp:1.2', 'FROM php:fpm', 'FROM acme/php:5.6',
+    ].join('\n'))).toEqual(['php 8.3', 'php 8.2.10', 'php 8.1.4', 'php 8.0', 'php 7.4', 'php 8.4', 'php 8.5']);
+    expect(read('.tool-versions', 'php 8.3.1\n')).toEqual(['php 8.3.1']);
+    expect(read('.github/workflows/ci.yml', `jobs:
+  test:
+    strategy:
+      matrix:
+        php: ['8.2', 8.3]
+    steps:
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: \${{ matrix.php }}
+          extensions: mbstring
+`)).toEqual(['php 8.2', 'php 8.3']);
+  });
+
   it('takes a codename of Node, and nothing from a tag with no version or an image of another kind', () => {
     expect(read('Dockerfile', 'FROM node:iron-alpine\n')).toEqual(['node lts/iron']);
     expect(read('Dockerfile', [

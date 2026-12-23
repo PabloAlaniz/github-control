@@ -266,6 +266,24 @@ describe('dependencies', () => {
       });
     });
 
+    it('matches Composer packages by namespace, and calls unused only what nothing else would load', async () => {
+      const composer = (name: string, extra: object = {}, scope = 'prod') => ({ ...item(name, '^1.0', '1', scope), ecosystem: 'composer', manifest: 'composer.json', ...extra });
+      const items = [
+        composer('acme/jwt', { modules: ['acme\\jwt'] }), composer('acme/leftover', { modules: ['acme\\leftover'] }),
+        composer('acme/driver', { modules: ['acme\\driver'], implicit: true }), composer('acme/dev', { modules: ['acme\\dev'] }, 'dev'), composer('acme/unknown'),
+      ];
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items });
+      await storage.signals.upsertSignal('acme/a', 'usage', { readers: ['js', 'py', 'php'], items: [['composer', 'acme\\jwt', 2, 4, 1]] });
+      // Its files were read before PHP was.
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items });
+      await storage.signals.upsertSignal('acme/b', 'usage', { items: [] });
+
+      const { packages } = await buildDependencyInventory({ config: env, storage });
+      expect(Object.fromEntries(packages.map((pkg) => [pkg.name, pkg.usages.map((usage) => usage.imports?.kind ?? null)]))).toEqual({
+        'acme/jwt': ['code', null], 'acme/leftover': ['none', null], 'acme/driver': ['tool', null], 'acme/dev': ['tool', null], 'acme/unknown': [null, null],
+      });
+    });
+
     it('matches a Python package imported under another name, as the repo that publishes it or the policy says', async () => {
       const pypi = (name: string) => ({ ...item(name, '>=1', '1'), ecosystem: 'pypi', manifest: 'pyproject.toml' });
       await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [pypi('acme-toolkit-lib'), pypi('acme-billing'), pypi('unmapped-lib')] });
@@ -328,7 +346,8 @@ describe('dependencies', () => {
       env.POLICY = 'signals: { latest_versions: true }';
       const pypi = (name: string, version: string, major: string) => ({ ...item(name, version, major), ecosystem: 'pypi', manifest: 'pyproject.toml' });
       await storage.signals.upsertSignal('acme/a', 'dependencies', {
-        items: [item('react', '^17.0.2', '17'), item('vite', 'latest', null), pypi('Fast_API', '>=0.110', '0.110'), item('unlisted', '^1.0.0', '1')],
+        items: [item('react', '^17.0.2', '17'), item('vite', 'latest', null), pypi('Fast_API', '>=0.110', '0.110'), item('unlisted', '^1.0.0', '1'),
+          { ...item('laravel/framework', '^10.0', '10'), ecosystem: 'composer', manifest: 'composer.json' }],
       });
       await storage.signals.upsertSignal('acme/b', 'dependencies', { items: [item('react', '^19.0.0', '19')] });
       await storage.signals.upsertSignal('acme/a', 'registry', {
@@ -337,6 +356,7 @@ describe('dependencies', () => {
           { ecosystem: 'npm', name: 'react', latest: '19.1.0', published_at: '2026-06-01T00:00:00.000Z', deprecated: null },
           { ecosystem: 'npm', name: 'vite', latest: '8.0.1', published_at: null, deprecated: 'moved' },
           { ecosystem: 'pypi', name: 'fast-api', latest: '0.115.2', published_at: null, deprecated: null },
+          { ecosystem: 'composer', name: 'laravel/framework', latest: '13.2.0', published_at: null, deprecated: null },
         ],
       });
 
@@ -349,6 +369,7 @@ describe('dependencies', () => {
       expect(byName.react.usages.map((u: any) => [u.repo, u.behind])).toEqual([['acme/a', 2], ['acme/b', 0]]);
       expect(byName.vite).toMatchObject({ latest: { latest: '8.0.1', deprecated: 'moved' }, usages: [expect.objectContaining({ behind: null })] });
       expect(byName['fast-api']).toMatchObject({ latest: { major: '0.115' }, usages: [expect.objectContaining({ behind: 1 })] });
+      expect(byName['laravel/framework']).toMatchObject({ latest: { major: '13' }, usages: [expect.objectContaining({ behind: 3 })] });
       expect(byName.unlisted).toMatchObject({ latest: null, usages: [expect.objectContaining({ behind: null })] });
     });
 
