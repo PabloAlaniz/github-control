@@ -26,6 +26,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm install --global "$(jq -r .packageManager package.json)" # see ci.yml
       - run: npm ci
       - run: cd front && npx vitest run --coverage
 
@@ -61,6 +62,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm install --global "$(jq -r .packageManager package.json)" # see ci.yml
       - run: cd back && npm ci
       - run: cd back && npx vitest run --coverage
 

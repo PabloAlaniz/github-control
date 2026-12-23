@@ -34,6 +34,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+      - run: npm install --global "$(jq -r .packageManager package.json)" # see ci.yml
       - run: npm ci
       - run: npm run docs:build
       - if: github.event_name != 'pull_request'

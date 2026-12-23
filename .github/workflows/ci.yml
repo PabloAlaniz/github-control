@@ -23,6 +23,9 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+      # The npm that writes the lockfile (Renovate reads the same field): npm 10,
+      # which ships with Node 22, rejects lockfiles written by npm 11.
+      - run: npm install --global "$(jq -r .packageManager package.json)"
       - run: npm ci
       - run: npm run test -w front
 
@@ -35,6 +38,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+      - run: npm install --global "$(jq -r .packageManager package.json)" # see ci.yml
       - run: npm ci
       # --coverage enforces the thresholds in back/vitest.config.ts
       - run: cd back && npx vitest run --coverage
@@ -49,5 +53,6 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+      - run: npm install --global "$(jq -r .packageManager package.json)" # see ci.yml
       - run: npm ci
       - run: npm run build

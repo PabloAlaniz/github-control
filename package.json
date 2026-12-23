@@ -33,6 +33,7 @@
     "vitepress": "^1.6.4"
   },
   "license": "MIT",
+  "packageManager": "npm@11.21.3",
   "engines": {
     "node": ">=22.13"
   }
