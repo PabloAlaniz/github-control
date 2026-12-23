@@ -42,7 +42,7 @@ type Found = [name: RuntimeDecl['name'], version: string];
 
 /** asdf and mise: `nodejs 20.11.0`, `python 3.12.1 3.11.9` (the first is the one used), `golang 1.22.0`. */
 function parseToolVersions(text: string): Found[] {
-  const tools: Record<string, RuntimeDecl['name']> = { nodejs: 'node', node: 'node', python: 'python', golang: 'go', go: 'go' };
+  const tools: Record<string, RuntimeDecl['name']> = { nodejs: 'node', node: 'node', python: 'python', golang: 'go', go: 'go', php: 'php' };
   return text.split(/\r?\n/).flatMap((line): Found[] => {
     const [tool, version] = line.replace(/#.*$/, '').trim().split(/\s+/);
     return tools[tool] && version ? [[tools[tool], version]] : [];
@@ -57,6 +57,8 @@ const IMAGES: Array<[RegExp, RuntimeDecl['name']]> = [
   [/^(?:docker\.io\/)?(?:cimg|circleci|bitnami)\/node$/, 'node'],
   [/^(?:docker\.io\/)?(?:cimg|circleci|bitnami)\/python$/, 'python'],
   [/^(?:docker\.io\/)?(?:cimg|circleci)\/go$|^(?:docker\.io\/)?bitnami\/golang$/, 'go'],
+  [/^(?:(?:docker\.io|index\.docker\.io|registry\.hub\.docker\.com|mirror\.gcr\.io|public\.ecr\.aws\/docker)\/)?(?:library\/)?php$/, 'php'],
+  [/^(?:docker\.io\/)?(?:(?:cimg|circleci|serversideup)\/php|bitnami\/php-fpm)$/, 'php'],
   [/^(?:public\.ecr\.aws|amazon)\/lambda\/nodejs$/, 'node'],
   [/^(?:public\.ecr\.aws|amazon)\/lambda\/python$/, 'python'],
 ];
@@ -72,6 +74,12 @@ function runtimeOfImage(image: string): Found | null {
   // Distroless carries the version in the name: `gcr.io/distroless/nodejs22-debian12`.
   const distroless = /^gcr\.io\/distroless\/nodejs(\d+)(?:-|$)/.exec(repository);
   if (distroless) return ['node', distroless[1]];
+
+  // FrankenPHP's tag starts with its own version: `dunglas/frankenphp:1.2-php8.4-bookworm`.
+  if (/^(?:docker\.io\/)?dunglas\/frankenphp$/.test(repository)) {
+    const php = /(?:^|-)php(\d+(?:\.\d+){0,2})(?=$|-)/.exec(tag)?.[1];
+    return php ? ['php', php] : null;
+  }
 
   const name = IMAGES.find(([pattern]) => pattern.test(repository))?.[1];
   if (!name) return null;
@@ -103,6 +111,7 @@ const SETUP: Record<string, [RuntimeDecl['name'], string]> = {
   'actions/setup-node': ['node', 'node-version'],
   'actions/setup-python': ['python', 'python-version'],
   'actions/setup-go': ['go', 'go-version'],
+  'shivammathur/setup-php': ['php', 'php-version'],
 };
 
 /**

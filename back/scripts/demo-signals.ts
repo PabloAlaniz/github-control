@@ -119,6 +119,7 @@ const MANIFESTS: Record<string, Record<string, string>> = {
       require: { php: '>=7.4', 'guzzlehttp/guzzle': '^6.5', 'monolog/monolog': '^1.27', 'symfony/http-kernel': '^4.4', 'twig/twig': '^2.16' },
       'require-dev': { 'phpunit/phpunit': '^9.6' },
     }),
+    Dockerfile: 'FROM php:7.4-apache\nCOPY . /var/www/html\n',
   },
 };
 

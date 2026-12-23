@@ -15,7 +15,7 @@ export interface Dependency {
 }
 
 export interface RuntimeDecl {
-  name: 'node' | 'python' | 'go';
+  name: 'node' | 'python' | 'go' | 'php';
   version: string;
   source: string;
   /**
@@ -362,7 +362,11 @@ function parseGemfile(text: string, manifest: string): ManifestResult {
 /** Whether a Composer requirement is a package: `php`, `ext-json` or `composer-runtime-api` are the platform, and have no vendor. */
 export const isComposerPackage = (name: string) => name.includes('/');
 
-/** composer.json: `require` and `require-dev`, without what they ask of the platform. */
+/**
+ * composer.json: `require` and `require-dev`. What they ask of the platform is
+ * no dependency, and of it only the PHP version is kept. `config.platform`
+ * tells Composer which PHP the project is deployed on.
+ */
 function parseComposerJson(text: string, manifest: string): ManifestResult {
   let project: any;
   try { project = JSON.parse(text); } catch { return { dependencies: [], runtimes: [] }; }
@@ -375,7 +379,15 @@ function parseComposerJson(text: string, manifest: string): ManifestResult {
       dependencies.push(/^\s*dev-/.test(version) ? { ...declared, major: null } : declared);
     }
   }
-  return { dependencies, runtimes: [] };
+  const supported = project?.require?.php;
+  const platform = project?.config?.platform?.php;
+  return {
+    dependencies,
+    runtimes: [
+      ...(typeof supported === 'string' ? [{ name: 'php' as const, version: supported, source: manifest }] : []),
+      ...(typeof platform === 'string' ? [{ name: 'php' as const, version: platform, source: manifest, role: 'runs' as const }] : []),
+    ],
+  };
 }
 
 /** XML without its comments. Repeats until none is left, so removing one cannot leave another behind. */
@@ -454,6 +466,7 @@ const PARSERS: Array<[RegExp, Parser]> = [
   [/^([\w.-]+\.(cs|fs|vb)proj|Directory\.Packages\.props)$/, parseMsbuild],
   [/^\.(nvmrc|node-version)$/, parseVersionFile('node')],
   [/^\.python-version$/, parseVersionFile('python')],
+  [/^\.php-version$/, parseVersionFile('php')],
 ];
 
 const EXCLUDED_DIR = /(^|\/)(node_modules|vendor|dist|build|target|\.venv|venv|__pycache__|\.git|fixtures|testdata|examples?)(\/|$)/i;
