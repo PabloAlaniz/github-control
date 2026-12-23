@@ -1,4 +1,5 @@
 import type { SignalCollector, SignalContext } from './types';
+import { describeComposer } from './composer';
 import { isRequirementsFile } from './lockfiles';
 import { findManifests, isPinnedRequirements, parseManifest, pythonModulesAt, readRequirements, type Dependency, type ProvidedPackage, type RuntimeDecl } from './manifests';
 import { dedupeRuntimes } from './runtimes';
@@ -47,7 +48,9 @@ export async function readManifests(ctx: SignalContext) {
     // A list of pins next to the lockfile it was written out of (`poetry export`, `uv export`) declares nothing itself.
     if (isRequirementsFile(path) && hasLockfileBeside(tree, path) && isPinnedRequirements(readRequirements(text))) { exported.add(path); continue; }
     const parsed = parseManifest(path, text);
-    items.push(...parsed.dependencies);
+    items.push(.../(^|\/)composer\.json$/.test(path)
+      ? describeComposer(parsed.dependencies, text, await ctx.readFile(path.replace(/json$/, 'lock')))
+      : parsed.dependencies);
     runtimeDecls.push(...parsed.runtimes);
     if (parsed.project) {
       const modules = pythonModulesAt(tree, path, parsed.project.name);

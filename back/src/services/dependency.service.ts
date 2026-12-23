@@ -5,6 +5,7 @@ import { canonicalName, majorOf } from '../lib/signals/manifests';
 import { packageKey, simulateRemoval, type ImpactRow, type LockGraph } from '../lib/signals/lockgraph';
 import { refreshRuntimes } from '../lib/signals/runtimes';
 import { compareVersions } from '../lib/signals/vulnerabilities';
+import type { ImportReader } from '../lib/usage/imports';
 import { importKind, indexUsage, isToolPackage, moduleMap, pypiModules, MAX_USAGE_ROWS, type ImportKind, type ModuleMap, type PackageImports, type UsageRow } from '../lib/usage/resolve';
 
 interface Usage {
@@ -87,27 +88,28 @@ async function gatherInventory(ctx: AppContext, now: Date, only?: string[]) {
   const importsOf = new Map(usage.map((record) => {
     const rows = (record.data.items ?? []) as UsageRow[];
     // A list cut at its limit says nothing of the modules it left out.
-    return [record.full_name, indexUsage(rows, modules, record.data.truncated === true || rows.length >= MAX_USAGE_ROWS)];
+    return [record.full_name, indexUsage(rows, modules, record.data.truncated === true || rows.length >= MAX_USAGE_ROWS, (record.data.readers ?? []) as ImportReader[])];
   }));
   const today = now.toISOString().slice(0, 10);
 
-  const packages = new Map<string, { ecosystem: string; name: string; spellings: Set<string>; usages: Usage[] }>();
+  const packages = new Map<string, { ecosystem: string; name: string; spellings: Set<string>; implicitIn: Set<string>; usages: Usage[] }>();
   for (const record of synced) {
     for (const item of (record.data.items ?? []) as Record<string, any>[]) {
       // One package however each repo spells it: `typing_extensions` is `typing-extensions`.
       const key = `${item.ecosystem}\n${canonicalName(item.ecosystem, item.name)}`;
       const entry = packages.get(key) ?? {
         ecosystem: item.ecosystem, name: item.ecosystem === 'pypi' ? canonicalName('pypi', item.name) : item.name,
-        spellings: new Set<string>(), usages: [] as Usage[],
+        spellings: new Set<string>(), implicitIn: new Set<string>(), usages: [] as Usage[],
       };
       entry.spellings.add(item.name);
+      if (item.implicit === true) entry.implicitIn.add(record.full_name);
       const newest = latest.get(key);
       entry.usages.push({
         behind: newest ? majorsBehind(item.major ?? null, newest.latest) : null,
         repo: record.full_name, version: item.version, major: item.major ?? null,
         scope: item.scope, manifest: item.manifest,
         resolved: resolved.get(`${record.full_name}\n${item.ecosystem}\n${canonicalName(item.ecosystem, item.name)}`) ?? [],
-        imports: withKind(importsOf.get(record.full_name)?.(item.ecosystem, item.name) ?? null),
+        imports: withKind(importsOf.get(record.full_name)?.(item.ecosystem, item.name, item.modules) ?? null),
         tree: impacts.get(`${record.full_name}\n${key}`) ?? null,
       });
       packages.set(key, entry);
@@ -126,7 +128,7 @@ async function gatherInventory(ctx: AppContext, now: Date, only?: string[]) {
     },
     packages: [...packages.values()]
       .map((pkg) => {
-        classifyImports(pkg.ecosystem, pkg.name, pkg.usages);
+        classifyImports(pkg.ecosystem, pkg.name, pkg.usages, pkg.implicitIn);
         const majors = [...new Set(pkg.usages.map((u) => u.major).filter((m): m is string => !!m))].sort();
         return {
           ecosystem: pkg.ecosystem,
@@ -216,14 +218,14 @@ const withKind = (imports: PackageImports | null) => (imports ? { ...imports, ki
 
 /**
  * Says what the imports of each repo mean for a package. Finding none is
- * expected of tooling: a package of that kind, or one the repo only declares
- * for development.
+ * expected of tooling: a package of that kind, one the repo only declares for
+ * development, or one that works there without being named (`implicitIn`).
  */
-function classifyImports(ecosystem: string, name: string, usages: Usage[]): void {
+function classifyImports(ecosystem: string, name: string, usages: Usage[], implicitIn: Set<string>): void {
   const tool = isToolPackage(ecosystem, name);
   const prodRepos = new Set(usages.filter((usage) => usage.scope !== 'dev').map((usage) => usage.repo));
   for (const usage of usages) {
-    if (usage.imports) usage.imports.kind = importKind(usage.imports, tool || !prodRepos.has(usage.repo));
+    if (usage.imports) usage.imports.kind = importKind(usage.imports, tool || implicitIn.has(usage.repo) || !prodRepos.has(usage.repo));
   }
 }
 

@@ -1,12 +1,14 @@
 /**
  * Matches the modules a repo imports with the packages it declares. On npm
  * the two share a name; on PyPI the module is often called something else
- * (`pyyaml` is imported as `yaml`). Pure.
+ * (`pyyaml` is imported as `yaml`); a Composer package is used by its
+ * namespaces, which its lockfile gives. Pure.
  */
+import { PHP_DEPTH, type ImportReader } from './imports';
 
 /**
  * What a repo imports of one module: `[ecosystem, module, files, sites, test files]`.
- * A Python module has a row for itself and one for each package above it.
+ * A Python module has a row for itself and one for each package above it, and so does a PHP name.
  */
 export type UsageRow = [ecosystem: string, module: string, files: number, sites: number, testFiles: number];
 
@@ -133,25 +135,32 @@ export function pypiModules(name: string, known?: ModuleMap): string[] {
  * A repo's imports, ready to ask about one package at a time. Null for an
  * ecosystem whose imports are not read and, when the list was `cut` at its
  * limit, for a package it has no row of: it may be one of those left out.
+ * A Composer package needs its `modules`, and PHP among the `readers` the
+ * repo was read with: without either, nothing is known of it.
  */
-export function indexUsage(rows: UsageRow[], known?: ModuleMap, cut = false): (ecosystem: string, name: string) => PackageImports | null {
+export function indexUsage(rows: UsageRow[], known?: ModuleMap, cut = false, readers: ImportReader[] = []): (ecosystem: string, name: string, modules?: string[]) => PackageImports | null {
   const npm = new Map<string, UsageRow>();
   const pypi = new Map<string, UsageRow>();
+  const composer = new Map<string, UsageRow>();
   for (const row of rows) {
     if (row[0] === 'npm') npm.set(row[1], row);
     else if (row[0] === 'pypi') pypi.set(row[1], row);
+    else if (row[0] === 'composer') composer.set(row[1], row);
   }
-  return (ecosystem, name) => {
+  return (ecosystem, name, modules) => {
     if (ecosystem === 'npm') {
       const row = npm.get(name);
       return !row && cut ? null : { files: row?.[2] ?? 0, sites: row?.[3] ?? 0, test_files: row?.[4] ?? 0 };
     }
-    if (ecosystem !== 'pypi') return null;
+    const isPhp = ecosystem === 'composer' && modules !== undefined && readers.includes('php');
+    if (ecosystem !== 'pypi' && !isPhp) return null;
+    const table = isPhp ? composer : pypi;
+    const wanted = isPhp ? new Set(modules.map((module) => module.split('\\').slice(0, PHP_DEPTH).join('\\'))) : pypiModules(name, known);
     const total: PackageImports = { files: 0, sites: 0, test_files: 0 };
     let found = false;
-    for (const module of pypiModules(name, known)) {
+    for (const module of wanted) {
       // A module's row already counts the files that import anything under it.
-      const row = pypi.get(module);
+      const row = table.get(module);
       if (!row) continue;
       found = true;
       total.files += row[2];

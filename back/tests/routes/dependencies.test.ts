@@ -266,6 +266,24 @@ describe('dependencies', () => {
       });
     });
 
+    it('matches Composer packages by namespace, and calls unused only what nothing else would load', async () => {
+      const composer = (name: string, extra: object = {}, scope = 'prod') => ({ ...item(name, '^1.0', '1', scope), ecosystem: 'composer', manifest: 'composer.json', ...extra });
+      const items = [
+        composer('acme/jwt', { modules: ['acme\\jwt'] }), composer('acme/leftover', { modules: ['acme\\leftover'] }),
+        composer('acme/driver', { modules: ['acme\\driver'], implicit: true }), composer('acme/dev', { modules: ['acme\\dev'] }, 'dev'), composer('acme/unknown'),
+      ];
+      await storage.signals.upsertSignal('acme/a', 'dependencies', { items });
+      await storage.signals.upsertSignal('acme/a', 'usage', { readers: ['js', 'py', 'php'], items: [['composer', 'acme\\jwt', 2, 4, 1]] });
+      // Its files were read before PHP was.
+      await storage.signals.upsertSignal('acme/b', 'dependencies', { items });
+      await storage.signals.upsertSignal('acme/b', 'usage', { items: [] });
+
+      const { packages } = await buildDependencyInventory({ config: env, storage });
+      expect(Object.fromEntries(packages.map((pkg) => [pkg.name, pkg.usages.map((usage) => usage.imports?.kind ?? null)]))).toEqual({
+        'acme/jwt': ['code', null], 'acme/leftover': ['none', null], 'acme/driver': ['tool', null], 'acme/dev': ['tool', null], 'acme/unknown': [null, null],
+      });
+    });
+
     it('matches a Python package imported under another name, as the repo that publishes it or the policy says', async () => {
       const pypi = (name: string) => ({ ...item(name, '>=1', '1'), ecosystem: 'pypi', manifest: 'pyproject.toml' });
       await storage.signals.upsertSignal('acme/a', 'dependencies', { items: [pypi('acme-toolkit-lib'), pypi('acme-billing'), pypi('unmapped-lib')] });
