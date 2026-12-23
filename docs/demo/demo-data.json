@@ -30000,12 +30000,75 @@
     "full_name": "acme/legacy-monolith",
     "kind": "dependencies",
     "data": {
-     "manifests": [],
-     "total": 0,
-     "ecosystems": {},
-     "runtimes": [],
+     "manifests": [
+      "composer.json"
+     ],
+     "total": 5,
+     "ecosystems": {
+      "composer": 5
+     },
+     "runtimes": [
+      {
+       "name": "php",
+       "version": ">=7.4",
+       "source": "composer.json",
+       "release": "7.4",
+       "newest": null,
+       "open": true,
+       "supports": "7.4+",
+       "runs": [
+        "7.4"
+       ],
+       "runsIn": [
+        "Dockerfile"
+       ],
+       "eolDate": "2022-11-28",
+       "minEolDate": null
+      }
+     ],
      "provides": [],
-     "items": []
+     "items": [
+      {
+       "ecosystem": "composer",
+       "name": "guzzlehttp/guzzle",
+       "version": "^6.5",
+       "major": "6",
+       "scope": "prod",
+       "manifest": "composer.json"
+      },
+      {
+       "ecosystem": "composer",
+       "name": "monolog/monolog",
+       "version": "^1.27",
+       "major": "1",
+       "scope": "prod",
+       "manifest": "composer.json"
+      },
+      {
+       "ecosystem": "composer",
+       "name": "symfony/http-kernel",
+       "version": "^4.4",
+       "major": "4",
+       "scope": "prod",
+       "manifest": "composer.json"
+      },
+      {
+       "ecosystem": "composer",
+       "name": "twig/twig",
+       "version": "^2.16",
+       "major": "2",
+       "scope": "prod",
+       "manifest": "composer.json"
+      },
+      {
+       "ecosystem": "composer",
+       "name": "phpunit/phpunit",
+       "version": "^9.6",
+       "major": "9",
+       "scope": "dev",
+       "manifest": "composer.json"
+      }
+     ]
     },
     "checked_at": "2026-11-20T10:00:00.000Z"
    },

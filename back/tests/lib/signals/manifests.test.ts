@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { directRequirements, majorOf, findManifests, parseManifest, pythonModulesAt, readRequirements } from '@back/lib/signals/manifests';
-import { runtimeRelease, runtimeStatus, dedupeRuntimes } from '@back/lib/signals/runtimes';
+import { refreshRuntimes, runtimeRelease, runtimeStatus, dedupeRuntimes } from '@back/lib/signals/runtimes';
 
 const names = (r: ReturnType<typeof parseManifest>) => r.dependencies.map(d => `${d.name}@${d.version}:${d.scope}`);
 
@@ -292,6 +292,33 @@ dependencies {
     expect(names(parseManifest('Lib.fsproj', '<Project />'))).toEqual([]);
   });
 
+  it('parses composer.json, leaving out what is not a package', () => {
+    const result = parseManifest('composer.json', JSON.stringify({
+      name: 'acme/shop',
+      require: {
+        php: '^8.2', 'ext-json': '*', 'lib-curl': '*', 'composer-runtime-api': '^2.2',
+        'laravel/framework': '^10.10', 'Acme/Money': '~2.1 || ^3.0', 'acme/theme': 'dev-release-2', 'acme/broken': { version: '1' },
+      },
+      'require-dev': { 'phpunit/phpunit': '^10.1' },
+    }));
+    // Composer names are the same whatever their case.
+    expect(names(result)).toEqual(['laravel/framework@^10.10:prod', 'acme/money@~2.1 || ^3.0:prod', 'acme/theme@dev-release-2:prod', 'phpunit/phpunit@^10.1:dev']);
+    // A branch is not a version, whatever digits its name has.
+    expect(result.dependencies.map((d) => [d.ecosystem, d.major])).toEqual([['composer', '10'], ['composer', '2'], ['composer', null], ['composer', '10']]);
+    // PHP writes an empty object as an empty list.
+    expect(names(parseManifest('composer.json', '{"require": []}'))).toEqual([]);
+    expect(names(parseManifest('composer.json', '{'))).toEqual([]);
+    expect(findManifests(['composer.json', 'composer.lock', 'vendor/acme/money/composer.json', 'plugins/a/composer.json'])).toEqual(['composer.json', 'plugins/a/composer.json']);
+  });
+
+  it('reads from composer.json the PHP the project supports, and the one it says it is deployed on', () => {
+    expect(parseManifest('composer.json', JSON.stringify({ require: { php: '^8.1' }, config: { platform: { php: '8.2.10' } } })).runtimes).toEqual([
+      { name: 'php', version: '^8.1', source: 'composer.json' }, { name: 'php', version: '8.2.10', source: 'composer.json', role: 'runs' },
+    ]);
+    // `false` hides the platform's PHP from Composer: no version.
+    expect(parseManifest('composer.json', '{"require": {"acme/http": "*"}, "config": {"platform": {"php": false}}}').runtimes).toEqual([]);
+  });
+
   it('parses Cargo.toml', () => {
     const result = parseManifest('Cargo.toml', `
 [package]
@@ -317,6 +344,7 @@ cc = "1"
     expect(parseManifest('.nvmrc', 'v20.11.0\n').runtimes).toEqual([{ name: 'node', version: 'v20.11.0', source: '.nvmrc', role: 'runs' }]);
     expect(parseManifest('.node-version', '# pin\n22\n').runtimes[0].version).toBe('22');
     expect(parseManifest('.python-version', '3.12.2').runtimes[0]).toMatchObject({ name: 'python', version: '3.12.2' });
+    expect(parseManifest('.php-version', '8.3\n').runtimes).toEqual([{ name: 'php', version: '8.3', source: '.php-version', role: 'runs' }]);
     expect(parseManifest('.nvmrc', '\n').runtimes).toEqual([]);
   });
 });
@@ -468,6 +496,32 @@ describe('runtimes', () => {
     }
     expect(node('*').release).toBeNull();
     expect(node('latest').release).toBeNull();
+  });
+
+  it.each([
+    // No PHP 9 to stop at: any 8.x from there on.
+    ['^8.1', '8.1+'], ['>=8.1', '8.1+'], ['~8.1', '8.1+'], ['^7.2 || ^8.0', '7.2+'], ['^7.4|^8.0', '7.4+'], ['>=7.4 <9', '7.4+'], ['8.*', '8.0+'], ['>8.1', '8.1+'],
+    // PHP 7 ends at 7.4, PHP 5 at 5.6.
+    ['^7.2', '7.2 - 7.4'], ['~7.4', '7.4'], ['7.*', '7.0 - 7.4'], ['^5.6 || ^7.0', '5.6 - 7.4'], ['>=7.1,<8.0', '7.1 - 7.4'], ['>=5.6 <7', '5.6'],
+    ['~8.1.0', '8.1'], ['8.1.*', '8.1'], ['8.2.10', '8.2'], ['^8.1 <8.4', '8.1 - 8.3'], ['>=8.1 <=8.3', '8.1 - 8.3'], ['8.1 - 8.3', '8.1 - 8.3'], ['>=8.1 <8.3.5', '8.1 - 8.3'],
+    ['^8.1 !=8.2.0', '8.1+'], ['*', null], ['latest', null], ['nightly', null],
+  ])('reads the PHP releases %s allows', (version, supports) => {
+    expect(runtimeStatus({ name: 'php', version, source: 'composer.json' }).supports).toBe(supports);
+  });
+
+  it('dates PHP by what runs, and takes a bare major version for no release in particular', () => {
+    const status = (...runs: string[]) => dedupeRuntimes([
+      { name: 'php', version: '^8.1', source: 'composer.json' },
+      ...runs.map((version) => ({ name: 'php' as const, version, source: '.github/workflows/ci.yml', role: 'runs' as const })),
+    ])[0];
+    // The minimum is past its end of life, but nothing says it is what runs.
+    expect(status()).toMatchObject({ runs: [], eolDate: null, minEolDate: '2025-12-31' });
+    expect(status('8.2')).toMatchObject({ runs: ['8.2'], eolDate: '2026-12-31', minEolDate: null });
+    // `php-version: 8` is whichever 8.x is the newest.
+    expect(status('8')).toMatchObject({ runs: [], eolDate: null });
+    expect(runtimeStatus({ name: 'php', version: '^7.2', source: 'composer.json' })).toMatchObject({ eolDate: '2022-11-28', minEolDate: '2020-11-30' });
+    // Read again from what was stored.
+    expect(refreshRuntimes([{ name: 'php', version: '7.4', source: '.php-version' }])[0]).toMatchObject({ release: '7.4', eolDate: '2022-11-28' });
   });
 
   it('keeps one declaration per runtime, preferring the shallowest file', () => {

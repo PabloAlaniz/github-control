@@ -135,7 +135,7 @@ function RuntimeTable({ runtimes }) {
         <Card className="overflow-hidden">
             <div className="px-4 py-3 border-b border-gray-100">
                 <h3 className="text-sm font-semibold text-gray-900">Runtimes</h3>
-                <Text variant="muted" className="text-xs">What each repo runs where it says so (a version file, a Dockerfile, its workflows); otherwise what package.json engines, pyproject.toml or go.mod allow</Text>
+                <Text variant="muted" className="text-xs">What each repo runs where it says so (a version file, a Dockerfile, its workflows); otherwise what package.json engines, pyproject.toml, composer.json or go.mod allow</Text>
             </div>
             <table className="w-full text-sm" aria-label="Runtimes">
                 <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">

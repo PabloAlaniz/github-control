@@ -1,5 +1,6 @@
 import type { SignalCollector } from './types';
 import { findLockfiles, lockedKey, parseLockfile, type LockedPackage } from './lockfiles';
+import { canonicalName } from './manifests';
 
 const API = 'https://api.osv.dev/v1';
 const TIMEOUT_MS = 15_000;
@@ -15,7 +16,7 @@ const CONCURRENCY = 8;
 
 /** How the vulnerability database names each ecosystem. */
 const ECOSYSTEMS: Record<LockedPackage['ecosystem'], string> = {
-  npm: 'npm', pypi: 'PyPI', go: 'Go', cargo: 'crates.io', rubygems: 'RubyGems', maven: 'Maven', nuget: 'NuGet',
+  npm: 'npm', pypi: 'PyPI', go: 'Go', cargo: 'crates.io', rubygems: 'RubyGems', maven: 'Maven', nuget: 'NuGet', composer: 'Packagist',
 };
 
 export const SEVERITIES = ['critical', 'high', 'moderate', 'low', 'unknown'] as const;
@@ -51,8 +52,7 @@ export function compareVersions(a: string, b: string): number {
 }
 
 const samePackage = (ecosystem: string, a: string, b: string) =>
-  (ecosystem === 'pypi' ? a.toLowerCase().replace(/[-_.]+/g, '-') === b.toLowerCase().replace(/[-_.]+/g, '-')
-    : ecosystem === 'nuget' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  canonicalName(ecosystem, a) === canonicalName(ecosystem, b);
 
 function severityOf(advisory: any): Severity {
   const label = String(advisory?.database_specific?.severity ?? '').toLowerCase();

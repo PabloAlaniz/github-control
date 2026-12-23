@@ -113,6 +113,14 @@ const MANIFESTS: Record<string, Record<string, string>> = {
   'cli-tools': {
     'Cargo.toml': '[package]\nname = "acme-cli"\nversion = "2.4.1"\nedition = "2021"\n\n[dependencies]\nclap = "4.5"\nserde = "1.0"\ntokio = "1.45"\nreqwest = "0.12"\n',
   },
+  // Too untidy to have committed its composer.lock.
+  'legacy-monolith': {
+    'composer.json': JSON.stringify({
+      require: { php: '>=7.4', 'guzzlehttp/guzzle': '^6.5', 'monolog/monolog': '^1.27', 'symfony/http-kernel': '^4.4', 'twig/twig': '^2.16' },
+      'require-dev': { 'phpunit/phpunit': '^9.6' },
+    }),
+    Dockerfile: 'FROM php:7.4-apache\nCOPY . /var/www/html\n',
+  },
 };
 
 /** Open security alerts per repo. Repos not listed have alerts enabled and none open. */

@@ -4,7 +4,7 @@ Thanks for your interest in GitHub Control. Bug reports, ideas and pull requests
 
 ## Getting set up
 
-Requires Node.js 22.13 or newer.
+Requires Node.js 22.13 or newer. CI and Renovate use the npm version in `packageManager` (`package.json`); use npm 11 or newer locally too, because `npm ci` in npm 10 can reject the lockfile it writes.
 
 ```bash
 npm install
