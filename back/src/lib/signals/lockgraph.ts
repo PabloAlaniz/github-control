@@ -5,6 +5,7 @@
  * were removed. Pure.
  */
 import { lockedKey, type LockedPackage } from './lockfiles';
+import { canonicalName } from './manifests';
 
 export interface LockGraph {
   /** Per package, the positions in the list of the packages it requires. */
@@ -18,9 +19,9 @@ export interface LockGraph {
 /** What removing one direct dependency would do: `[ecosystem, name, brings, exclusive]`. */
 export type ImpactRow = [ecosystem: string, name: string, brings: number, exclusive: number];
 
-/** A package's name as it is compared: Python names ignoring case and `-`/`_`/`.`, NuGet ones ignoring case. */
+/** What makes a package one and the same whatever its version, and however its name is spelled. */
 export const packageKey = (ecosystem: string, name: string) =>
-  `${ecosystem}\n${ecosystem === 'pypi' ? name.toLowerCase().replace(/[-_.]+/g, '-') : ecosystem === 'nuget' ? name.toLowerCase() : name}`;
+  `${ecosystem}\n${canonicalName(ecosystem, name)}`;
 
 /** A dependency a manifest declares: `version` is the range as written, when it is known. */
 export interface Declared { ecosystem: string; name: string; version?: string }

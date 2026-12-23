@@ -5,7 +5,7 @@ import { dedupeRuntimes } from './runtimes';
 import { findRuntimeFiles, parseRuntimeFile } from './runtime-files';
 
 /**
- * Direct dependencies declared in the repo's manifests (npm, PyPI, Go, Cargo)
+ * Direct dependencies declared in the repo's manifests (npm, PyPI, Go, Cargo, Composer…)
  * and runtime versions. `items` holds the full list; the rest is the summary
  * that travels in `/api/repos`. `provides` names the Python packages the repo
  * publishes with the modules they are imported as, so the repos that depend

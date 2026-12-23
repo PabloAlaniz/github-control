@@ -4,7 +4,7 @@
  * and which ones the project asks for itself, where the format says.
  */
 import { parse as parseYaml } from 'yaml';
-import { directRequirements, readRequirements, type Dependency, type Requirement } from './manifests';
+import { canonicalName, directRequirements, isComposerPackage, readRequirements, type Dependency, type Requirement } from './manifests';
 
 /** A package of the same lockfile another one requires, as `[name, version]`. */
 export type LockedRef = [name: string, version: string];
@@ -33,7 +33,7 @@ export interface LockedPackage {
  * A Python package is the same however a file spells it: `typing_extensions`, `typing-extensions`.
  */
 export const lockedKey = (pkg: { ecosystem: string; name: string; version: string }) =>
-  `${pkg.ecosystem}\n${pkg.ecosystem === 'pypi' ? pkg.name.toLowerCase().replace(/[-_.]+/g, '-') : pkg.ecosystem === 'nuget' ? pkg.name.toLowerCase() : pkg.name}\n${pkg.version}`;
+  `${pkg.ecosystem}\n${canonicalName(pkg.ecosystem, pkg.name)}\n${pkg.version}`;
 
 type Parser = (text: string) => LockedPackage[];
 
@@ -368,6 +368,40 @@ function parseGemfileLock(text: string): LockedPackage[] {
   })), true);
 }
 
+/**
+ * composer.lock: `packages` and `packages-dev`, each with what it requires. A
+ * package may stand for others: `replace` names the ones it contains (a
+ * framework, its components) and `provide` the interfaces it implements. It
+ * does not say what the project asks for, except through a package taken from
+ * a folder (a `path` repository): that one is the project's own, so what it
+ * requires is asked for, and it is not listed.
+ */
+function parseComposerLock(text: string): LockedPackage[] {
+  const lock = JSON.parse(text);
+  const lower = (name: string) => canonicalName('composer', name);
+  const names = (list: unknown) => Object.keys(list ?? {}).map(lower);
+  const entries = [lock?.packages, lock?.['packages-dev']]
+    .flatMap((list): any[] => (Array.isArray(list) ? list : []))
+    .filter((entry) => typeof entry?.name === 'string' && typeof entry.version === 'string')
+    // A tag may be written `v1.2.3`; the version is `1.2.3`.
+    .map((entry) => ({ ...entry, ref: [lower(entry.name), entry.version.replace(/^v(?=\d)/, '')] as LockedRef, own: entry.dist?.type === 'path' }));
+  const pinned = entries.filter((entry) => !entry.own);
+
+  const byName = new Map(pinned.map((entry): [string, LockedRef] => [entry.ref[0], entry.ref]));
+  const standIns = new Map<string, LockedRef[]>();
+  for (const entry of pinned) {
+    for (const name of [...names(entry.replace), ...names(entry.provide)]) standIns.set(name, [...(standIns.get(name) ?? []), entry.ref]);
+  }
+  // The package of that name when there is one. When several provide it, any would do: all of them count as required.
+  const refs = (entry: any): LockedRef[] => names(entry.require).filter(isComposerPackage)
+    .flatMap((name) => (byName.has(name) ? [byName.get(name)!] : standIns.get(name) ?? []));
+
+  const viaProject = new Set(entries.filter((entry) => entry.own).flatMap(refs).map((ref) => ref.join('\n')));
+  return unique('composer', pinned.map((entry) => ({
+    name: entry.ref[0], version: entry.ref[1], requires: refs(entry), ...(viaProject.has(entry.ref.join('\n')) ? { direct: true } : {}),
+  })));
+}
+
 /** gradle.lockfile: `group:artifact:version=configurations`. It does not record what requires what. */
 function parseGradleLock(text: string): LockedPackage[] {
   const pairs: LockedRef[] = [];
@@ -434,6 +468,7 @@ const PARSERS: [RegExp, Parser][] = [
   [/^uv\.lock$/, parseTomlPackages('pypi', 'uv')],
   [/^go\.sum$/, parseGoSum],
   [/^Gemfile\.lock$/, parseGemfileLock],
+  [/^composer\.lock$/, parseComposerLock],
   [/^gradle\.lockfile$/, parseGradleLock],
   [/^packages\.lock\.json$/, parseNugetLock],
 ];
