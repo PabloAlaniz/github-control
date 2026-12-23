@@ -43,7 +43,7 @@ export interface SignalPolicy {
   scorecard: boolean;
   /** Look the pinned versions up in the OSV vulnerability database. */
   vulnerabilities: boolean;
-  /** Look the latest version of the declared packages up in npm and PyPI. */
+  /** Look the latest version of the declared packages up in npm, PyPI and Packagist. */
   registry?: boolean;
   /** Name patterns of packages never to ask a public registry about. */
   privatePackages?: string[];
