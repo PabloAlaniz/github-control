@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/PabloAlaniz/github-control/compare/v0.4.0...v0.5.0) (2026-12-23)
+
+
+### Features
+
+* Composer packages in the dependency inventory ([#59](https://github.com/PabloAlaniz/github-control/issues/59)) ([4251f68](https://github.com/PabloAlaniz/github-control/commit/4251f68444abd70c4cc80e6ba42f83d37c2355d3))
+* how much PHP code uses each Composer package ([#63](https://github.com/PabloAlaniz/github-control/issues/63)) ([081d8b0](https://github.com/PabloAlaniz/github-control/commit/081d8b05a7d9382f86ebde7df8b1dae9e084b257))
+* latest versions and abandoned packages from Packagist ([#62](https://github.com/PabloAlaniz/github-control/issues/62)) ([3b6039a](https://github.com/PabloAlaniz/github-control/commit/3b6039ad22dfa2f3d2a16a0717a5751778d35afd))
+* repo filters on the dependencies page, and a way to hide the filter panel ([#56](https://github.com/PabloAlaniz/github-control/issues/56)) ([577b4e3](https://github.com/PabloAlaniz/github-control/commit/577b4e35b1c6a73a028f27cd7e0b81abba35590c))
+* the PHP release each repo runs, and its end of life ([#60](https://github.com/PabloAlaniz/github-control/issues/60)) ([42e5141](https://github.com/PabloAlaniz/github-control/commit/42e51416b1e0166e9e348df6d88182b9eeef2c75))
+* unused dependencies, the runtime a repo really runs, and a simulation of removing a package ([#52](https://github.com/PabloAlaniz/github-control/issues/52)) ([8d66df2](https://github.com/PabloAlaniz/github-control/commit/8d66df2f143979814e3aa266ebdcac6e8a3b7a56))
+
 ## [0.4.0](https://github.com/PabloAlaniz/github-control/compare/v0.3.1...v0.4.0) (2026-12-20)
 
 
