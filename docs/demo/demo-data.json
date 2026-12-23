@@ -30007,7 +30007,25 @@
      "ecosystems": {
       "composer": 5
      },
-     "runtimes": [],
+     "runtimes": [
+      {
+       "name": "php",
+       "version": ">=7.4",
+       "source": "composer.json",
+       "release": "7.4",
+       "newest": null,
+       "open": true,
+       "supports": "7.4+",
+       "runs": [
+        "7.4"
+       ],
+       "runsIn": [
+        "Dockerfile"
+       ],
+       "eolDate": "2022-11-28",
+       "minEolDate": null
+      }
+     ],
      "provides": [],
      "items": [
       {
