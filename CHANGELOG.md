@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/PabloAlaniz/github-control/compare/v0.5.0...v0.5.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** patched vite and esbuild under vitepress ([#72](https://github.com/PabloAlaniz/github-control/issues/72)) ([6bddf3c](https://github.com/PabloAlaniz/github-control/commit/6bddf3ca2bcddac4735b44a1bd08d72f1bde3efd))
+* **deps:** update wrangler to 4.177 for the ws advisory ([#74](https://github.com/PabloAlaniz/github-control/issues/74)) ([ac5f9a9](https://github.com/PabloAlaniz/github-control/commit/ac5f9a99dcea3b540e35f2a4e0c2584655ff9de1))
+
 ## [0.5.0](https://github.com/PabloAlaniz/github-control/compare/v0.4.0...v0.5.0) (2026-12-23)
 
 
