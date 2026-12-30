@@ -134,7 +134,7 @@ export function createSetupApp(deps: SetupDeps) {
 
   /** Lets the wizard confirm the code before asking for anything else. */
   app.post('/api/setup/verify-code', async (c) => {
-    const body = await c.req.json().catch(() => null);
+    const body = await c.req.json<any>().catch(() => null);
     const code = typeof body?.setupCode === 'string' ? body.setupCode.trim() : '';
     if (!code) return c.json({ error: 'Enter the setup code from the server log', field: 'setupCode' }, 400);
     return rejectCode(c, code) ?? c.json({ ok: true });

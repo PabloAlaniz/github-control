@@ -21,7 +21,7 @@ metaRoutes.get('/:owner/:repo', async (c) => {
 // Update repo meta
 metaRoutes.patch('/:owner/:repo', async (c) => {
   const { owner, repo } = c.req.param();
-  const updates = await c.req.json();
+  const updates = await c.req.json<any>();
 
   const result = await c.var.storage.meta.patchRepoMeta(`${owner}/${repo}`, updates);
   if (!result) return c.json({ error: 'No valid fields to update' }, 400);
@@ -45,7 +45,7 @@ metaRoutes.patch('/:owner/:repo', async (c) => {
 
 // Bulk update meta
 metaRoutes.post('/bulk', async (c) => {
-  const { updates } = await c.req.json();
+  const { updates } = await c.req.json<any>();
   await c.var.storage.meta.bulkUpdateMeta(updates);
   return c.json({ success: true, updated: updates.length });
 });

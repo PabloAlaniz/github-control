@@ -12,7 +12,7 @@ groupsRoutes.get('/', async (c) => {
 
 // Create group
 groupsRoutes.post('/', async (c) => {
-  const { slug, name, description, color } = await c.req.json();
+  const { slug, name, description, color } = await c.req.json<any>();
   if (!name) return c.json({ error: 'name is required' }, 400);
 
   const finalSlug = slug || slugify(name);
@@ -23,7 +23,7 @@ groupsRoutes.post('/', async (c) => {
 // Update group
 groupsRoutes.put('/:id', async (c) => {
   const { id } = c.req.param();
-  const { slug, name, description, color } = await c.req.json();
+  const { slug, name, description, color } = await c.req.json<any>();
   await c.var.storage.groups.updateGroup(parseInt(id), slug, name, description, color);
   return c.json({ success: true });
 });
@@ -38,7 +38,7 @@ groupsRoutes.delete('/:id', async (c) => {
 // Add repo to group
 groupsRoutes.post('/:id/repos', async (c) => {
   const { id } = c.req.param();
-  const { full_name } = await c.req.json();
+  const { full_name } = await c.req.json<any>();
 
   const repo = await c.var.storage.groups.getRepoId(full_name);
   if (!repo) return c.json({ error: 'Repo not found' }, 404);
@@ -50,7 +50,7 @@ groupsRoutes.post('/:id/repos', async (c) => {
 // Remove repo from group
 groupsRoutes.delete('/:id/repos', async (c) => {
   const { id } = c.req.param();
-  const { full_name } = await c.req.json();
+  const { full_name } = await c.req.json<any>();
 
   const repo = await c.var.storage.groups.getRepoId(full_name);
   if (!repo) return c.json({ error: 'Repo not found' }, 404);
