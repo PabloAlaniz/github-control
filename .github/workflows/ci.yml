@@ -40,6 +40,8 @@ jobs:
           cache: 'npm'
       - run: npm install --global "$(jq -r .packageManager package.json)" # see ci.yml
       - run: npm ci
+      # The bundler (esbuild) and vitest strip types without checking them.
+      - run: npm run typecheck -w github-control-back
       # --coverage enforces the thresholds in back/vitest.config.ts
       - run: cd back && npx vitest run --coverage
 
