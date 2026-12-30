@@ -8,7 +8,7 @@ export const coverageRoutes = new Hono<HttpEnv>();
 // Coverage update (from CI)
 coverageRoutes.post('/:owner/:repo/coverage', async (c) => {
   const { owner, repo } = c.req.param();
-  const { coverage, label, commit_sha } = await c.req.json();
+  const { coverage, label, commit_sha } = await c.req.json<any>();
   const result = await reportCoverage(serviceContext(c), `${owner}/${repo}`, coverage, label, commit_sha);
   return c.json({ success: true, ...result });
 });

@@ -21,7 +21,7 @@ repoAppsRoutes.get('/:slug', async (c) => {
 
 // Create/register an app
 repoAppsRoutes.post('/', async (c) => {
-  const body = await c.req.json();
+  const body = await c.req.json<any>();
   const { repo_full_name, app_path, app_name, stack, detection_source } = body;
 
   if (!repo_full_name || !app_path || !app_name) {
@@ -49,7 +49,7 @@ repoAppsRoutes.post('/', async (c) => {
 // Update app
 repoAppsRoutes.put('/:slug', async (c) => {
   const { slug } = c.req.param();
-  const body = await c.req.json();
+  const body = await c.req.json<any>();
 
   const existing = await c.var.storage.apps.getApp(slug);
   if (!existing) return c.json({ error: 'App not found' }, 404);

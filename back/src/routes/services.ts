@@ -36,7 +36,7 @@ servicesRoutes.get('/:slug', async (c) => {
 
 // Create service
 servicesRoutes.post('/', async (c) => {
-  const body = await c.req.json();
+  const body = await c.req.json<any>();
   const { name, url, provider, project, region, env: serviceEnv, source_repo_full_name, source_path, description } = body;
 
   if (!name) return c.json({ error: 'name is required' }, 400);
@@ -62,7 +62,7 @@ servicesRoutes.post('/', async (c) => {
 // Update service
 servicesRoutes.put('/:slug', async (c) => {
   const { slug } = c.req.param();
-  const body = await c.req.json();
+  const body = await c.req.json<any>();
 
   const existing = await c.var.storage.services.getService(slug);
   if (!existing) return c.json({ error: 'Service not found' }, 404);

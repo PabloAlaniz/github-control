@@ -31,7 +31,7 @@ healthRoutes.post('/:owner/:repo/health/sync', async (c) => {
 // Health update (manual)
 healthRoutes.post('/:owner/:repo/health', async (c) => {
   const { owner, repo } = c.req.param();
-  const health = await c.req.json();
+  const health = await c.req.json<any>();
   await c.var.storage.health.updateManualHealth(`${owner}/${repo}`, health);
   return c.json({ success: true });
 });

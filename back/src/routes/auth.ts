@@ -24,7 +24,7 @@ authRoutes.post('/login', async (c) => {
     return c.json({ error: 'Too many failed sign-in attempts. Try again later.' }, 429);
   }
 
-  const body = await c.req.json().catch(() => null);
+  const body = await c.req.json<any>().catch(() => null);
   if (!body || !body.username || !body.password) {
     return c.json({ error: 'Username and password are required' }, 400);
   }

@@ -149,7 +149,7 @@ reposRoutes.post('/:owner/:repo/archive', async (c) => {
 // Update status
 reposRoutes.post('/:owner/:repo/status', async (c) => {
   const { owner, repo } = c.req.param();
-  const { status } = await c.req.json();
+  const { status } = await c.req.json<any>();
   await c.var.storage.repos.updateStatus(`${owner}/${repo}`, status);
   return c.json({ success: true });
 });
@@ -164,7 +164,7 @@ reposRoutes.delete('/:owner/:repo', async (c) => {
 // Priority update
 reposRoutes.post('/:owner/:repo/priority', async (c) => {
   const { owner, repo } = c.req.param();
-  const { priority } = await c.req.json();
+  const { priority } = await c.req.json<any>();
   await c.var.storage.repos.updatePriority(`${owner}/${repo}`, priority);
   return c.json({ success: true });
 });
@@ -172,7 +172,7 @@ reposRoutes.post('/:owner/:repo/priority', async (c) => {
 // Add blocker
 reposRoutes.post('/:owner/:repo/blockers', async (c) => {
   const { owner, repo } = c.req.param();
-  const { blocker } = await c.req.json();
+  const { blocker } = await c.req.json<any>();
   await c.var.storage.repos.addBlocker(`${owner}/${repo}`, blocker);
   return c.json({ success: true });
 });
@@ -180,7 +180,7 @@ reposRoutes.post('/:owner/:repo/blockers', async (c) => {
 // Remove blocker
 reposRoutes.delete('/:owner/:repo/blockers', async (c) => {
   const { owner, repo } = c.req.param();
-  const { blocker } = await c.req.json();
+  const { blocker } = await c.req.json<any>();
   await c.var.storage.repos.removeBlocker(`${owner}/${repo}`, blocker);
   return c.json({ success: true });
 });
