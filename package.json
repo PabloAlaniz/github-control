@@ -14,6 +14,7 @@
     "test": "npm run test:run -w github-control-front",
     "test:back": "cd back && npx vitest run",
     "test:all": "npm run test && npm run test:back",
+    "typecheck": "npm run typecheck -w github-control-back",
     "test:e2e": "npm run test:e2e -w github-control-front",
     "test:coverage": "npm run test:coverage -w github-control-front",
     "deploy": "npm run build && cd back && npx wrangler deploy",

@@ -8,6 +8,7 @@
     "build:frontend": "cd .. && npm run build && cp -r front/dist/* back/public/",
     "tail": "wrangler tail",
     "test": "vitest run",
+    "typecheck": "tsc --noEmit",
     "build:server": "esbuild src/server.ts --bundle --platform=node --format=esm --target=node20 --external:pg-native --outfile=dist/server.mjs --banner:js=\"import{createRequire as __createRequire}from'module';const require=__createRequire(import.meta.url);\"",
     "start": "node dist/server.mjs",
     "build:cli": "esbuild src/cli-main.ts --bundle --platform=node --format=esm --target=node20 --external:pg-native --outfile=dist/cli.mjs --banner:js=\"import{createRequire as __createRequire}from'module';const require=__createRequire(import.meta.url);\"",

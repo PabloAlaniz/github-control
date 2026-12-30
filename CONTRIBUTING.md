@@ -16,7 +16,7 @@ To run the self-hosted server locally: `npm start` (data goes to `back/data/`). 
 
 ## Before opening a pull request
 
-- `npm run test:all` passes, and `cd back && npx tsc --noEmit` reports no errors.
+- `npm run test:all` passes, and `npm run typecheck` reports no errors (CI runs both).
 - New behaviour has tests. The backend enforces coverage thresholds in CI.
 - Keep changes focused; unrelated refactors are easier to review separately.
 
