@@ -9,7 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 rayon = "1.10"
-tokei = "14.0"
+tokei = "15.0"
 postgres = "0.19"
 postgres-native-tls = "0.5"
 native-tls = "0.2"
