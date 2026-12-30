@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '26'
           cache: 'npm'
       # The npm that writes the lockfile (Renovate reads the same field): npm 10,
       # which ships with Node 22, rejects lockfiles written by npm 11.
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '26'
           cache: 'npm'
       - run: npm install --global "$(jq -r .packageManager package.json)" # see ci.yml
       - run: npm ci
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '26'
           cache: 'npm'
       - run: npm install --global "$(jq -r .packageManager package.json)" # see ci.yml
       - run: npm ci
